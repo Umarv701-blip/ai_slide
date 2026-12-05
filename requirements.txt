@@ -9,8 +9,16 @@ google-generativeai
 anthropic>=0.40
 Pillow
 edge-tts
+imageio
+imageio-ffmpeg
+moviepy
+gTTS
+pydub
+numpy
 openpyxl
 XlsxWriter
 requests
 beautifulsoup4
 lxml
+PyPDF2
+reportlab
