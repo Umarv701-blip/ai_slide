@@ -5,3 +5,4 @@ __pycache__/
 logs/
 files/
 generated_docs/
+setup_all.ps1

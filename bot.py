@@ -1,3 +1,4 @@
+from keep_alive import launch_24_7_protection
 import asyncio
 import logging
 import os
