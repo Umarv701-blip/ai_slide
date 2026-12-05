@@ -1,0 +1,848 @@
+=== 1. SELECT-STRING VA YANGI AUDIT NATIJASI ===
+
+keyboards.py:342:COMING_SOON_BUTTONS: tuple[str, ...] = ()
+keyboards.py:416:COMING_SOON_BUTTONS: tuple[str, ...] = (
+handlers\main_app.py:14:from aiogram.filters import Command, Comm
+andStart, StateFilter
+handlers\main_app.py:136:@router.message(CommandStart())
+handlers\quiz.py:305:from aiogram.filters import CommandStart as 
+_CommandStart
+handlers\quiz.py:326:@router.message(_CommandStart())
+
+
+
+
+=== /start handlerlari (faqat BITTA bo'lishi kerak) ===
+   handlers\main_app.py:139 (cmd_start_main)
+   handlers\quiz.py:327 (_cmd_start_quiz)
+
+=== poll_answer handlerlari (faqat BITTA, routerda) ===
+   handlers\quiz.py:229 (handle_quiz_poll_answer)  <- router.poll_answer()
+
+=== include_router tartibi ===
+   bot.py:30  dp.include_router(main_app.router)
+   bot.py:32  dp.include_router(pro_slide_router)
+   bot.py:33  dp.include_router(animated_outro_router)
+   bot.py:34  dp.include_router(video_lesson_router)
+   bot.py:36  dp.include_router(documents.router)
+   bot.py:37  dp.include_router(extras.router)
+   bot.py:38  dp.include_router(quiz.router)
+
+=== Tugmalar ===
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_DIPLOM_ISHI
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_EXTRAS
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_HELP
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_KURS_ISHI
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_MAQOLA
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_MUSTAQIL
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_NEW_SLIDES
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_QUIZ
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_REFERAT
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_SUB_BALANCE
+  ÔÜá´©Å JAVOBSIZ tugma: BTN_TEZIS
+
+Natija: ÔØî 12 ta muammo
+
+=== 2. HANDLERS\QUIZ.PY (300-370 QATORLAR) ===
+
+
+import tempfile as _tempfile
+from pathlib import Path as _Path
+from aiogram import F as _F
+from aiogram.filters import CommandStart as _CommandStart
+from aiogram.fsm.context import FSMContext as _FSMContext
+from aiogram.fsm.state import State as _State, StatesGroup as _StatesGroup
+from aiogram.types import KeyboardButton as _KeyboardButton, ReplyKeyboardMarkup as _ReplyKeyboardMarkup
+from ai.quiz_generator import build_quiz_docx as _build_quiz_docx, generate_quiz as _generate_quiz
+
+QUIZ_BTN_TEXT = "📝 Quiz/Test yaratish"
+
+class QuizCreateStates(_StatesGroup):
+    waiting_topic = _State()
+
+def _main_quiz_keyboard() -> _ReplyKeyboardMarkup:
+    from keyboards import main_menu_keyboard as _orig_kb
+    kb = _orig_kb()
+    if hasattr(kb, "keyboard") and isinstance(kb.keyboard, list):
+        has_quiz = any(QUIZ_BTN_TEXT in getattr(btn, "text", "") for row in kb.keyboard for btn in row)
+        if not has_quiz:
+            kb.keyboard.append([_KeyboardButton(text=QUIZ_BTN_TEXT)])
+        return kb
+    return _ReplyKeyboardMarkup(keyboard=[[_KeyboardButton(text=QUIZ_BTN_TEXT)]], resize_keyboard=True)
+
+@router.message(_CommandStart())
+async def _cmd_start_quiz(message: Message, state: _FSMContext) -> None:
+    await state.clear()
+    await message.answer(
+        f"👋 Assalomu alaykum!\n\n"
+        f"Mavzu yuboring — men sizga <b>20 ta test (.docx javoblar kaliti bilan)</b> "
+        f"hamda <b>interaktiv Telegram quiz</b> tayyorlab beraman.\n\n"
+        f"Boshlash uchun pastdagi <b>«{QUIZ_BTN_TEXT}»</b> tugmasini bosing:",
+        reply_markup=_main_quiz_keyboard(),
+        parse_mode="HTML",
+    )
+
+@router.message(_F.text == QUIZ_BTN_TEXT)
+async def _ask_quiz_topic(message: Message, state: _FSMContext) -> None:
+    await state.set_state(QuizCreateStates.waiting_topic)
+    await message.answer(
+        "📚 Test tuzish uchun <b>mavzuni</b> yozing:\n"
+        "<i>Masalan: Tijorat banklarida kredit risklarini boshqarish</i>",
+        parse_mode="HTML",
+    )
+
+@router.message(QuizCreateStates.waiting_topic, _F.text)
+async def _process_quiz_topic(message: Message, state: _FSMContext, bot: Bot) -> None:
+    topic = (message.text or "").strip()
+    if not topic or topic.startswith("/"):
+        await message.answer("Iltimos, test mavzusini matn ko‘rinishida kiriting.")
+        return
+
+    await state.clear()
+    wait_msg = await message.answer("⏳ <b>20 ta test savoli va .docx fayl tayyorlanmoqda...</b>", parse_mode="HTML")
+    try:
+        quiz_data = await _generate_quiz(mavzu=topic, daraja="bakalavr", count=20)
+        questions = quiz_data.get("testlar") or []
+        out_dir = _Path(_tempfile.gettempdir()) / "ai_slide_bot_quizzes"
+        safe_name = "".join(c for c in topic if c.isalnum() or c in (" ", "_", "-")).strip()[:35] or "Mavzu"
+        docx_path = _build_quiz_docx(quiz_data=quiz_data, output_path=out_dir / f"Test_{safe_name}.docx")
+    except Exception as e:
+        log.exception("Quiz generatsiya xatosi")
+        try:
+            await wait_msg.delete()
+        except Exception:
+            pass
+        await message.answer(f"❌ Test yaratishda xatolik yuz berdi: {e}")
+        return
+
+=== 3. BOT.PY ===
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+
+import database as db
+from config import BOT_TOKEN
+from handlers import documents, extras, main_app, quiz
+from middlewares import BanCheckMiddleware
+from presentation.animated_outro import animated_outro_router
+from presentation.pro_slide import pro_slide_router
+from presentation.video_lesson import video_lesson_router
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+log = logging.getLogger(__name__)
+
+
+def build_dispatcher() -> Dispatcher:
+    dp = Dispatcher(storage=MemoryStorage())
+    dp.message.middleware(BanCheckMiddleware())
+    dp.callback_query.middleware(BanCheckMiddleware())
+
+    # 1. Asosiy menyu, /start, /menu, bekor qilish va asosiy ilovalar
+    dp.include_router(main_app.router)
+    # 2. Taqdimot va video modullari
+    dp.include_router(pro_slide_router)
+    dp.include_router(animated_outro_router)
+    dp.include_router(video_lesson_router)
+    # 3. Akademik hujjatlar, qo'shimcha vositalar va quiz
+    dp.include_router(documents.router)
+    dp.include_router(extras.router)
+    dp.include_router(quiz.router)
+    return dp
+
+
+async def main() -> None:
+    await db.init_db()
+    bot = Bot(
+        token=BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = build_dispatcher()
+
+    me = await bot.get_me()
+    used = dp.resolve_used_update_types()
+    log.info("Bot ishga tushdi: @%s | allowed_updates=%s", me.username, used)
+
+    await bot.delete_webhook(drop_pending_updates=False)
+    janitor = asyncio.create_task(quiz.quiz_janitor(bot))
+    try:
+        await dp.start_polling(bot, allowed_updates=used)
+    finally:
+        janitor.cancel()
+        await bot.session.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+
+=== 4. HANDLERS\MAIN_APP.PY ===
+from __future__ import annotations
+
+import asyncio
+import inspect
+import logging
+import os
+import tempfile
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from aiogram import F, Router
+from aiogram.filters import Command, CommandStart, StateFilter
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+import database as db
+from keyboards import (
+    BTN_3D_SLIDE,
+    BTN_ANIM_OUTRO,
+    BTN_BALANCE,
+    BTN_CROSSWORD,
+    BTN_DIPLOM_ISHI,
+    BTN_FREE_GET,
+    BTN_INFOGRAPHIC,
+    BTN_INSHO,
+    BTN_KURS_ISHI,
+    BTN_MAQOLA,
+    BTN_MUSTAQIL,
+    BTN_MY_FILES,
+    BTN_OTHER_TOOLS,
+    BTN_PRO_SLIDE,
+    BTN_QUIZ,
+    BTN_REFERAT,
+    BTN_SETTINGS,
+    BTN_SLIDE,
+    BTN_TEACHERS,
+    BTN_TEZIS,
+    BTN_VIDEO_LESSON,
+    back_keyboard,
+    balance_keyboard,
+    design_keyboard,
+    extras_menu_keyboard,
+    main_menu_keyboard,
+    slide_count_keyboard,
+)
+
+log = logging.getLogger(__name__)
+router = Router(name="main_app")
+
+
+class MainAppStates(StatesGroup):
+    slide_topic = State()
+    slide_count = State()
+    slide_design = State()
+    crossword_topic = State()
+    infographic_topic = State()
+    essay_topic = State()
+
+
+def _3d_style_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🌌 Iso Neon 3D", callback_data="s3d:iso_neon"),
+                InlineKeyboardButton(text="💎 Glassmorphism 3D", callback_data="s3d:glass_pro"),
+            ],
+            [
+                InlineKeyboardButton(text="🏛 Royal Dark 3D", callback_data="s3d:royal_dark"),
+                InlineKeyboardButton(text="☀️ Clean Studio 3D", callback_data="s3d:clean_studio"),
+            ],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="sc:cancel")],
+        ]
+    )
+
+
+def _settings_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🇺🇿 O'zbek tili (Faol)", callback_data="cfg:lang_uz"),
+                InlineKeyboardButton(text="📊 Statistika", callback_data="cfg:stats"),
+            ],
+            [
+                InlineKeyboardButton(text="📖 Qo'llanma", callback_data="cfg:guide"),
+                InlineKeyboardButton(text="🏠 Asosiy menyu", callback_data="cfg:home"),
+            ],
+        ]
+    )
+
+
+async def _ensure_user(message: Message) -> dict[str, Any]:
+    u = message.from_user
+    if not u:
+        return {}
+    try:
+        return await db.get_or_create_user(
+            user_id=u.id,
+            username=u.username,
+            full_name=u.full_name,
+        )
+    except TypeError:
+        return await db.get_or_create_user(u.id)
+
+
+async def _call_smart(fn: Any, **kwargs: Any) -> Any:
+    sig = inspect.signature(fn)
+    filtered = {k: v for k, v in kwargs.items() if k in sig.parameters}
+    res = fn(**filtered)
+    if inspect.isawaitable(res):
+        return await res
+    return res
+
+
+async def _record_file(user_id: int, file_path: str | Path, file_type: str, title: str) -> None:
+    p = Path(file_path)
+    try:
+        await _call_smart(
+            db.add_file,
+            user_id=user_id,
+            file_path=str(p),
+            file_name=p.name,
+            file_type=file_type,
+            doc_type=file_type,
+            title=title,
+            mavzu=title,
+        )
+    except Exception as exc:
+        log.debug("add_file skipped: %s", exc)
+
+
+# ==================== /START & ASOSIY MENYU ====================
+
+@router.message(CommandStart())
+@router.message(Command("menu"))
+@router.message(F.text.in_({"⬅️ Orqaga", "🏠 Asosiy menyu", "Bekor qilish", "❌ Bekor qilish"}))
+async def cmd_start_main(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    user = await _ensure_user(message)
+    bal = user.get("balance", 0) if isinstance(user, dict) else 0
+    if not bal and message.from_user:
+        try:
+            bal = await db.get_balance(message.from_user.id)
+        except Exception:
+            bal = 0
+
+    name = message.from_user.first_name if message.from_user else "Foydalanuvchi"
+    await message.answer(
+        f"👋 <b>Assalomu alaykum, {name}!</b>\n\n"
+        f"🤖 <b>AI Akademik &amp; Taqdimot Yordamchi</b> barcha modullari bilan tayyor.\n"
+        f"💳 Joriy balansingiz: <b>{bal} kredit</b>\n\n"
+        "Kerakli xizmatni pastdagi menyudan tanlang:",
+        reply_markup=main_menu_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+# ==================== SLAYD & 3D SLAYD ====================
+
+@router.message(F.text.in_({BTN_SLIDE, BTN_3D_SLIDE}))
+async def start_slides_flow(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await _ensure_user(message)
+    is_3d = (message.text == BTN_3D_SLIDE)
+    await state.update_data(is_3d=is_3d)
+    await state.set_state(MainAppStates.slide_topic)
+    label = "🧊 <b>3D Taqdimot (PPTX)</b>" if is_3d else "📊 <b>Klassik Taqdimot (PPTX)</b>"
+    await message.answer(
+        f"{label}\n\nTaqdimot mavzusini yuboring:\n<i>Masalan: Tijorat banklarida kredit portfelini boshqarish</i>",
+        reply_markup=back_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(StateFilter(MainAppStates.slide_topic), F.text)
+async def on_slide_topic(message: Message, state: FSMContext) -> None:
+    topic = (message.text or "").strip()
+    if len(topic) < 3:
+        await message.answer("Iltimos, mavzuni to‘liqroq yozing (kamida 3 ta belgi):")
+        return
+    await state.update_data(topic=topic)
+    await state.set_state(MainAppStates.slide_count)
+    await message.answer(
+        f"📌 Mavzu: <b>{topic}</b>\n\nSlaydlar sonini tanlang:",
+        reply_markup=slide_count_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "sc:cancel")
+@router.callback_query(F.data == "design:cancel")
+async def on_slide_cancel(call: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await call.message.edit_text("❌ Taqdimot yaratish bekor qilindi.")
+    await call.message.answer("Asosiy menyu:", reply_markup=main_menu_keyboard())
+    await call.answer()
+
+
+@router.callback_query(F.data == "design:back_sc")
+async def on_back_slide_count(call: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(MainAppStates.slide_count)
+    await call.message.edit_text("Slaydlar sonini qayta tanlang:", reply_markup=slide_count_keyboard())
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("sc:"))
+async def on_slide_count_selected(call: CallbackQuery, state: FSMContext) -> None:
+    raw = call.data.split(":", 1)[1]
+    if not raw.isdigit():
+        await call.answer()
+        return
+    count = int(raw)
+    data = await state.get_data()
+    await state.update_data(slide_count=count)
+    await state.set_state(MainAppStates.slide_design)
+    if data.get("is_3d"):
+        await call.message.edit_text(
+            f"📑 Slaydlar soni: <b>{count} ta</b>\n\n3D dizayn uslubini tanlang:",
+            reply_markup=_3d_style_keyboard(),
+            parse_mode="HTML",
+        )
+    else:
+        await call.message.edit_text(
+            f"📑 Slaydlar soni: <b>{count} ta</b>\n\nDizayn shablonini tanlang:",
+            reply_markup=design_keyboard(),
+            parse_mode="HTML",
+        )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("design:") | F.data.startswith("s3d:"))
+async def on_slide_design_and_build(call: CallbackQuery, state: FSMContext) -> None:
+    prefix, style_key = call.data.split(":", 1)
+    data = await state.get_data()
+    topic = data.get("topic")
+    count = int(data.get("slide_count", 7))
+    is_3d = (prefix == "s3d") or bool(data.get("is_3d"))
+
+    if not topic:
+        await state.clear()
+        await call.answer("Sessiya tugagan, qaytadan boshlang.", show_alert=True)
+        return
+
+    await state.clear()
+    await call.answer()
+    status_msg = await call.message.edit_text(
+        f"⏳ <b>Taqdimot tayyorlanmoqda...</b>\n"
+        f"📌 Mavzu: {topic}\n"
+        f"📑 Hajmi: {count} slayd | Uslub: <code>{style_key}</code>\n\n"
+        "<i>AI matn va vizual slaydlar tuzmoqda (15-30 soniya)...</i>",
+        parse_mode="HTML",
+    )
+
+    try:
+        from ai.text_generator import generate_slides
+        from presentation.pptx_3d import build_3d_pptx
+        from presentation.pptx_generator import build_pptx
+
+        slides_data = await _call_smart(
+            generate_slides,
+            mavzu=topic,
+            topic=topic,
+            slayd_soni=count,
+            slide_count=count,
+            count=count,
+            daraja="oliy",
+            til="uz",
+        )
+
+        out_dir = Path("generated_docs")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in topic)[:40].strip() or "taqdimot"
+        out_path = out_dir / f"{safe_name}_{uuid.uuid4().hex[:6]}.pptx"
+
+        if is_3d:
+            await asyncio.to_thread(
+                build_3d_pptx,
+                slides_data,
+                str(out_path),
+                style_key if prefix == "s3d" else "iso_neon",
+            )
+        else:
+            await asyncio.to_thread(
+                lambda: _sync_build_pptx(build_pptx, slides_data, out_path, topic, style_key)
+            )
+
+        await _record_file(call.from_user.id, out_path, "3d_slide" if is_3d else "slide", topic)
+        await status_msg.delete()
+        await call.message.answer_document(
+            FSInputFile(str(out_path)),
+            caption=f"✅ <b>Taqdimot tayyor!</b>\n📌 Mavzu: {topic}\n📑 Slaydlar: {count} ta",
+            reply_markup=main_menu_keyboard(),
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        log.exception("Slide generation failed")
+        await status_msg.edit_text(
+            f"❌ Taqdimot yaratishda xatolik yuz berdi:\n<code>{exc}</code>",
+            parse_mode="HTML",
+        )
+
+
+def _sync_build_pptx(build_fn: Any, slides_data: Any, out_path: Path, topic: str, style_key: str) -> Any:
+    sig = inspect.signature(build_fn)
+    kw: dict[str, Any] = {}
+    for k, v in (
+        ("slides_data", slides_data),
+        ("slides", slides_data),
+        ("output_path", str(out_path)),
+        ("out_path", str(out_path)),
+        ("mavzu", topic),
+        ("topic", topic),
+        ("design", style_key),
+        ("style_key", style_key),
+        ("theme", style_key),
+    ):
+        if k in sig.parameters:
+            kw[k] = v
+    if kw:
+        return build_fn(**kw)
+    return build_fn(slides_data, str(out_path))
+
+
+# ==================== PRO SLAYD / ANIM OUTRO / VIDEO DARS ====================
+
+@router.message(F.text == BTN_PRO_SLIDE)
+async def bridge_pro_slide(message: Message, state: FSMContext) -> None:
+    from presentation.pro_slide import start_pro_slide
+    await start_pro_slide(message, state)
+
+
+@router.message(F.text == BTN_ANIM_OUTRO)
+async def bridge_anim_outro(message: Message, state: FSMContext) -> None:
+    from presentation.animated_outro import start_anim_outro
+    await start_anim_outro(message, state)
+
+
+@router.message(F.text == BTN_VIDEO_LESSON)
+async def bridge_video_lesson(message: Message, state: FSMContext) -> None:
+    from presentation.video_lesson import start_video_lesson
+    await start_video_lesson(message, state)
+
+
+# ==================== KROSSVORD ====================
+
+@router.message(F.text == BTN_CROSSWORD)
+async def start_crossword_flow(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await state.set_state(MainAppStates.crossword_topic)
+    await message.answer(
+        "🧩 <b>AI Krossvord (.docx)</b>\n\nKrossvord mavzusini yuboring:\n<i>Masalan: Bank tizimi va pul-kredit siyosati</i>",
+        reply_markup=back_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(StateFilter(MainAppStates.crossword_topic), F.text)
+async def build_crossword_flow(message: Message, state: FSMContext) -> None:
+    topic = (message.text or "").strip()
+    if len(topic) < 3:
+        await message.answer("Mavzuni aniqroq kiriting:")
+        return
+    await state.clear()
+    wait = await message.answer("⏳ <b>Krossvord to‘ri va savollar tuzilmoqda...</b>", parse_mode="HTML")
+    try:
+        from ai.crossword_generator import generate_crossword_words
+        from crossword.render import build_crossword_docx
+
+        words = await _call_smart(generate_crossword_words, mavzu=topic, topic=topic, count=12, word_count=12)
+        out_dir = Path("generated_docs")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"krossvord_{uuid.uuid4().hex[:6]}.docx"
+        await asyncio.to_thread(
+            lambda: _call_sync_crossword(build_crossword_docx, words, topic, out_path)
+        )
+        await _record_file(message.from_user.id, out_path, "crossword", topic)
+        await wait.delete()
+        await message.answer_document(
+            FSInputFile(str(out_path)),
+            caption=f"✅ <b>Krossvord tayyor!</b>\n📌 Mavzu: {topic}",
+            reply_markup=main_menu_keyboard(),
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        log.exception("Crossword error")
+        await wait.edit_text(f"❌ Krossvord xatoligi: <code>{exc}</code>", parse_mode="HTML")
+
+
+def _call_sync_crossword(fn: Any, words: Any, topic: str, out_path: Path) -> Any:
+    sig = inspect.signature(fn)
+    kw: dict[str, Any] = {}
+    for k, v in (
+        ("words", words),
+        ("entries", words),
+        ("items", words),
+        ("mavzu", topic),
+        ("topic", topic),
+        ("title", topic),
+        ("output_path", str(out_path)),
+        ("out_path", str(out_path)),
+    ):
+        if k in sig.parameters:
+            kw[k] = v
+    if kw:
+        return fn(**kw)
+    return fn(words, str(out_path))
+
+
+# ==================== INFOGRAFIKA ====================
+
+@router.message(F.text == BTN_INFOGRAPHIC)
+async def start_infographic_flow(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await state.set_state(MainAppStates.infographic_topic)
+    await message.answer(
+        "📈 <b>AI Infografika (PNG/PDF)</b>\n\nInfografika mavzusini yuboring:",
+        reply_markup=back_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(StateFilter(MainAppStates.infographic_topic), F.text)
+async def build_infographic_flow(message: Message, state: FSMContext) -> None:
+    topic = (message.text or "").strip()
+    if len(topic) < 3:
+        await message.answer("Mavzuni aniqroq kiriting:")
+        return
+    await state.clear()
+    wait = await message.answer("⏳ <b>Infografika ma’lumotlari va dizayni chizilmoqda...</b>", parse_mode="HTML")
+    try:
+        from ai.infographic_generator import generate_infographic_content
+        import infographic.render as info_render
+
+        content = await _call_smart(generate_infographic_content, mavzu=topic, topic=topic)
+        out_dir = Path("generated_docs")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"infografika_{uuid.uuid4().hex[:6]}.png"
+
+        render_fn = getattr(info_render, "render_infographic", None) or getattr(info_render, "build_infographic", None)
+        if not render_fn:
+            for name, obj in inspect.getmembers(info_render, inspect.isfunction):
+                if "infographic" in name or "render" in name:
+                    render_fn = obj
+                    break
+
+        res_path = await asyncio.to_thread(
+            lambda: _call_sync_crossword(render_fn, content, topic, out_path)
+        )
+        final_file = Path(res_path) if res_path and Path(str(res_path)).exists() else out_path
+        await _record_file(message.from_user.id, final_file, "infographic", topic)
+        await wait.delete()
+        await message.answer_document(
+            FSInputFile(str(final_file)),
+            caption=f"✅ <b>Infografika tayyor!</b>\n📌 Mavzu: {topic}",
+            reply_markup=main_menu_keyboard(),
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        log.exception("Infographic error")
+        await wait.edit_text(f"❌ Infografika xatoligi: <code>{exc}</code>", parse_mode="HTML")
+
+
+# ==================== INSHO ====================
+
+@router.message(F.text == BTN_INSHO)
+async def start_essay_flow(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await state.set_state(MainAppStates.essay_topic)
+    await message.answer(
+        "✍️ <b>AI Insho Yaratish (.docx)</b>\n\nInsho mavzusini yuboring:",
+        reply_markup=back_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(StateFilter(MainAppStates.essay_topic), F.text)
+async def build_essay_flow(message: Message, state: FSMContext) -> None:
+    topic = (message.text or "").strip()
+    if len(topic) < 3:
+        await message.answer("Insho mavzusini to‘liqroq yozing:")
+        return
+    await state.clear()
+    wait = await message.answer("⏳ <b>Insho matni va Word hujjati tayyorlanmoqda...</b>", parse_mode="HTML")
+    try:
+        from ai.essay_generator import build_essay_docx, generate_essay
+
+        essay_data = await _call_smart(generate_essay, mavzu=topic, topic=topic, til="uz")
+        out_dir = Path("generated_docs")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"insho_{uuid.uuid4().hex[:6]}.docx"
+        res = await asyncio.to_thread(build_essay_docx, essay_data, out_path)
+        final_path = Path(res) if res else out_path
+        await _record_file(message.from_user.id, final_path, "essay", topic)
+        await wait.delete()
+        await message.answer_document(
+            FSInputFile(str(final_path)),
+            caption=f"✅ <b>Insho tayyor!</b>\n📌 Mavzu: {topic}",
+            reply_markup=main_menu_keyboard(),
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        log.exception("Essay error")
+        await wait.edit_text(f"❌ Insho xatoligi: <code>{exc}</code>", parse_mode="HTML")
+
+
+# ==================== O'QITUVCHILAR UCHUN / BOSHQA ILOVALAR ====================
+
+@router.message(F.text.in_({BTN_TEACHERS, BTN_OTHER_TOOLS}))
+async def open_extras_and_teachers(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    title = (
+        "👩‍🏫 <b>O'qituvchilar va talabalar uchun akademik vositalar:</b>"
+        if message.text == BTN_TEACHERS
+        else "🧰 <b>Qo'shimcha AI ilovalar va tahlil vositalari:</b>"
+    )
+    await message.answer(
+        f"{title}\n\n"
+        "• 🚀 Startup biznes-reja va tahlil (.docx)\n"
+        "• 💡 Innovatsion g'oyalar generatori (.docx)\n"
+        "• 🇺🇿 O'zbekiston bozori/soha tahlili (.docx)\n"
+        "• 📂 Case Study tahlili (.docx)\n"
+        "• 📖 Atamalar glossariysi (.docx)\n"
+        "• ❓ Savol-javob sessiyasi (.docx)\n"
+        "• 🎤 Himoya nutqi (.docx)\n"
+        "• 🎬 Video ssenariy jadvali (.docx)",
+        reply_markup=extras_menu_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+# ==================== MENING FAYLLARIM / BALANS / BEPUL OLISH / SOZLAMALAR ====================
+
+@router.message(F.text == BTN_MY_FILES)
+async def show_my_files(message: Message) -> None:
+    if not message.from_user:
+        return
+    try:
+        files = await _call_smart(db.list_files, user_id=message.from_user.id, limit=10)
+    except Exception:
+        files = []
+
+    if not files:
+        await message.answer(
+            "📂 <b>Mening fayllarim</b>\n\nHozircha saqlangan fayllar yo‘q. Yuqoridagi menyudan slayd yoki hujjat yarating — barchasi shu yerda saqlanadi.",
+            parse_mode="HTML",
+        )
+        return
+
+    lines = ["📂 <b>Oxirgi yaratilgan fayllaringiz:</b>\n"]
+    for idx, f in enumerate(files[:10], 1):
+        if isinstance(f, dict):
+            name = f.get("title") or f.get("mavzu") or f.get("file_name") or "Hujjat"
+            ftype = f.get("file_type") or f.get("doc_type") or ""
+            lines.append(f"{idx}. <b>{name}</b> <i>({ftype})</i>")
+        else:
+            lines.append(f"{idx}. {f}")
+    await message.answer("\n".join(lines), parse_mode="HTML")
+
+
+@router.message(F.text == BTN_BALANCE)
+async def show_balance(message: Message) -> None:
+    if not message.from_user:
+        return
+    user = await _ensure_user(message)
+    bal = await db.get_balance(message.from_user.id)
+    ref_count = 0
+    try:
+        ref_stats = await db.get_referral_stats(message.from_user.id)
+        if isinstance(ref_stats, dict):
+            ref_count = ref_stats.get("count") or ref_stats.get("referrals") or 0
+    except Exception:
+        pass
+
+    await message.answer(
+        f"💳 <b>Shaxsiy hisob va balans</b>\n\n"
+        f"🆔 ID: <code>{message.from_user.id}</code>\n"
+        f"💰 Balans: <b>{bal} kredit</b>\n"
+        f"👥 Taklif qilingan do‘stlar: <b>{ref_count} nafar</b>",
+        reply_markup=balance_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.message(F.text == BTN_FREE_GET)
+async def claim_free_credit(message: Message) -> None:
+    if not message.from_user:
+        return
+    await _ensure_user(message)
+    me = await message.bot.get_me()
+    ref_link = f"https://t.me/{me.username}?start=ref_{message.from_user.id}"
+    try:
+        res = await db.claim_daily_free_credit(message.from_user.id)
+        if isinstance(res, dict) and res.get("claimed"):
+            msg = f"🎁 <b>Kunlik bepul bonus berildi!</b> (+{res.get('amount', 1)} kredit)"
+        elif res is True:
+            msg = "🎁 <b>Kunlik bepul bonus hisobingizga qo‘shildi!</b>"
+        else:
+            msg = "⏳ Bugungi kunlik bepul bonusni allaqachon olgansiz."
+    except Exception:
+        msg = "🎁 <b>Bepul kredit olish usullari:</b>"
+
+    bal = await db.get_balance(message.from_user.id)
+    await message.answer(
+        f"{msg}\n\n"
+        f"💰 Joriy balans: <b>{bal} kredit</b>\n"
+        f"🔗 Do‘stlarni taklif qilish havolangiz (har bir do‘st uchun bonus):\n"
+        f"<code>{ref_link}</code>",
+        parse_mode="HTML",
+    )
+
+
+@router.message(F.text == BTN_SETTINGS)
+async def open_settings(message: Message) -> None:
+    uid = message.from_user.id if message.from_user else 0
+    await message.answer(
+        f"⚙️ <b>Bot sozlamalari</b>\n\n"
+        f"🆔 Foydalanuvchi ID: <code>{uid}</code>\n"
+        f"🌐 Interfeys tili: <b>O'zbekcha</b>\n"
+        f"📄 Hujjat formatlari: <b>PPTX, DOCX, PNG, MP4</b>\n"
+        f"⚡ Holati: <b>Barcha AI modullar faol</b>",
+        reply_markup=_settings_keyboard(),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("cfg:"))
+async def on_settings_callback(call: CallbackQuery, state: FSMContext) -> None:
+    action = call.data.split(":", 1)[1]
+    if action == "lang_uz":
+        await call.answer("✅ O'zbek tili faol!", show_alert=True)
+    elif action == "stats":
+        try:
+            st = await db.get_stats()
+        except Exception:
+            st = {}
+        users_cnt = st.get("users") or st.get("total_users") or "—" if isinstance(st, dict) else "—"
+        files_cnt = st.get("files") or st.get("total_files") or "—" if isinstance(st, dict) else "—"
+        await call.message.edit_text(
+            f"📊 <b>Platforma statistikasi</b>\n\n"
+            f"👥 Jami foydalanuvchilar: <b>{users_cnt}</b>\n"
+            f"📁 Yaratilgan fayllar: <b>{files_cnt}</b>\n"
+            f"🕒 Server vaqti: <code>{datetime.now().strftime('%Y-%m-%d %H:%M')}</code>",
+            reply_markup=_settings_keyboard(),
+            parse_mode="HTML",
+        )
+        await call.answer()
+    elif action == "guide":
+        await call.message.edit_text(
+            "📖 <b>Foydalanish qo‘llanmasi</b>\n\n"
+            "1️⃣ <b>Slayd / 3D Slayd / Pro Slayd</b> — mavzu kiriting, slayd soni va dizaynni tanlang.\n"
+            "2️⃣ <b>Referat / Mustaqil ish / Kurs ishi / Diplom ishi / Maqola / Tezis</b> — to‘liq rasmiylashtirilgan .docx hujjat.\n"
+            "3️⃣ <b>Quiz / Test</b> — 20 ta savol (.docx kalit) + Telegram interaktiv test.\n"
+            "4️⃣ <b>Krossvord / Infografika / Insho / Video dars</b> — tayyor o‘quv materiallari.",
+            reply_markup=_settings_keyboard(),
+            parse_mode="HTML",
+        )
+        await call.answer()
+    elif action == "home":
+        await state.clear()
+        await call.message.delete()
+        await call.message.answer("🏠 Asosiy menyu:", reply_markup=main_menu_keyboard())
+        await call.answer()

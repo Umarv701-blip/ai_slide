@@ -1,0 +1,883 @@
+from __future__ import annotations
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+import asyncio
+import html
+import logging
+import os
+import re
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, FSInputFile, Message
+from dotenv import load_dotenv
+
+from ai.text_generator import generate_slides
+try:
+    from ai.text_generator import SlideGenerationError
+except ImportError:
+    class SlideGenerationError(Exception):
+        """Slayd generatsiyasidagi xatolik."""
+from database import add_file, change_balance, get_balance, get_or_create_user, init_db, InsufficientBalanceError
+from handlers.documents import DOC_BUTTON_TO_TYPE, create_documents_router
+from keyboards import (
+    ALL_MENU_BUTTONS,
+    BTN_BALANCE,
+    BTN_FREE_GET,
+    BTN_MY_FILES,
+    BTN_SETTINGS,
+    BTN_SLIDE,
+    BTN_SUB_BALANCE,
+    COMING_SOON_BUTTONS,
+    design_keyboard,
+    main_menu_keyboard,
+    slide_count_keyboard,
+)
+from presentation.pptx_generator import THEMES, build_pptx
+
+load_dotenv()
+
+BASE_DIR = Path(__file__).resolve().parent
+FILES_DIR = BASE_DIR / (os.environ.get("FILES_DIR") or "files")
+LOGS_DIR = BASE_DIR / (os.environ.get("LOGS_DIR") or "logs")
+FILES_DIR.mkdir(parents=True, exist_ok=True)
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_TOPIC_LEN = 200
+VALID_SLIDE_COUNTS = (5, 10, 15, 20)
+SLIDE_COST = 1
+
+log_path = LOGS_DIR / "bot.log"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    handlers=[
+        logging.FileHandler(log_path, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
+logger = logging.getLogger("ai_slide_bot")
+
+_user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+_ai_semaphore = asyncio.Semaphore(3)
+_tasks: set[asyncio.Task[Any]] = set()
+
+NON_DOC_COMING_SOON = tuple(
+    btn for btn in COMING_SOON_BUTTONS if btn not in DOC_BUTTON_TO_TYPE
+)
+
+
+class SlideCreationFSM(StatesGroup):
+    waiting_topic = State()
+    waiting_slide_count = State()
+    waiting_design = State()
+
+
+def _sanitize_topic(raw: str) -> str:
+    cleaned = re.sub(r"\s+", " ", (raw or "").strip())
+    cleaned = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", cleaned)
+    return cleaned[:MAX_TOPIC_LEN].strip()
+
+
+def _get_theme_name(design_key: str) -> str:
+    theme_obj = THEMES.get(design_key)
+    if theme_obj is None:
+        return design_key
+    if isinstance(theme_obj, dict):
+        return str(theme_obj.get("name") or design_key)
+    return str(getattr(theme_obj, "name", design_key))
+
+
+async def _remove_file_safely(path_str: str | None) -> None:
+    if not path_str:
+        return
+    try:
+        target = Path(path_str)
+        if target.exists() and target.is_file():
+            await asyncio.to_thread(target.unlink)
+            logger.info("Vaqtinchalik fayl o'chirildi: %s", target)
+    except Exception as exc:
+        logger.warning("Faylni o'chirishda xato (%s): %s", path_str, exc)
+
+
+async def _run_generation_worker(
+    bot: Bot,
+    chat_id: int,
+    user_id: int,
+    username: str | None,
+    topic: str,
+    slide_count: int,
+    design_key: str,
+    status_msg: Message | None = None,
+) -> None:
+    lock = _user_locks[user_id]
+    if lock.locked():
+        if status_msg:
+            await status_msg.edit_text(
+                "⏳ Sizda allaqachon bitta taqdimot tayyorlanmoqda. Yakunlanishini kuting."
+            )
+        return
+
+    pptx_path: str | None = None
+    debited = False
+
+    async with lock:
+        try:
+            current_bal = await get_balance(user_id)
+            if current_bal < SLIDE_COST:
+                err_bal = (
+                    f"❌ Balansingiz yetarli emas. Taqdimot narxi: <b>{SLIDE_COST}</b> kredit, "
+                    f"sizda: <b>{current_bal}</b> kredit."
+                )
+                if status_msg:
+                    await status_msg.edit_text(err_bal, parse_mode="HTML")
+                else:
+                    await bot.send_message(chat_id=chat_id, text=err_bal, parse_mode="HTML")
+                return
+
+            await change_balance(
+                user_id=user_id,
+                delta=-SLIDE_COST,
+                tx_type="slide_gen",
+                note=f"Taqdimot: {topic[:120]}",
+                username=username,
+            )
+            debited = True
+
+            safe_topic = html.escape(topic)
+            theme_label = html.escape(_get_theme_name(design_key))
+
+            if status_msg:
+                await status_msg.edit_text(
+                    "⏳ <b>Kuting...</b>\n"
+                    f"📌 Mavzu: <i>{safe_topic}</i>\n"
+                    f"📊 Slaydlar: <b>{slide_count} ta</b> | 🎨 Dizayn: <b>{theme_label}</b>\n"
+                    "AI matn tayyorlamoqda...",
+                    parse_mode="HTML",
+                )
+
+            async with _ai_semaphore:
+                slide_data = await asyncio.wait_for(
+                    generate_slides(topic, slide_count),
+                    timeout=90,
+                )
+
+            if status_msg:
+                await status_msg.edit_text(
+                    "⏳ <b>Kuting...</b>\nAI matn tayyor, .pptx fayl yig'ilmoqda...",
+                    parse_mode="HTML",
+                )
+
+            pptx_path = await asyncio.to_thread(
+                build_pptx,
+                slide_data,
+                str(FILES_DIR),
+                design_key,
+            )
+
+            safe_title = html.escape(str(slide_data.get("title") or topic))
+            slides_list = slide_data.get("slides") or []
+            total_slides = len(slides_list) + 1
+
+            doc = FSInputFile(pptx_path)
+            sent_msg = await bot.send_document(
+                chat_id=chat_id,
+                document=doc,
+                caption=(
+                    "✅ <b>Taqdimot tayyor!</b>\n"
+                    f"📌 Sarlavha: {safe_title}\n"
+                    f"📊 Slaydlar: {total_slides} ta\n"
+                    f"🎨 Dizayn: {theme_label} | 💳 Sarflandi: {SLIDE_COST} kredit"
+                ),
+                parse_mode="HTML",
+            )
+
+            if sent_msg.document and sent_msg.document.file_id:
+                await add_file(
+                    user_id=user_id,
+                    kind="Taqdimot",
+                    title=str(slide_data.get("title") or topic),
+                    file_id=sent_msg.document.file_id,
+                )
+
+            if status_msg:
+                try:
+                    await status_msg.delete()
+                except Exception:
+                    pass
+
+        except SlideGenerationError as exc:
+            logger.error(
+                "SlideGenerationError user_id=%s topic=%r detail=%s",
+                user_id,
+                topic,
+                exc.technical_detail,
+            )
+            if debited:
+                try:
+                    await change_balance(
+                        user_id=user_id,
+                        delta=SLIDE_COST,
+                        tx_type="slide_refund",
+                        note="SlideGenerationError qaytarildi",
+                        username=username,
+                    )
+                except Exception:
+                    pass
+            err_text = f"⚠️ {exc.user_message} (Kredit qaytarildi)"
+            if status_msg:
+                await status_msg.edit_text(err_text)
+            else:
+                await bot.send_message(chat_id=chat_id, text=err_text)
+
+        except InsufficientBalanceError:
+            err_text = "❌ Balansda mablag‘ yetarli emas."
+            if status_msg:
+                await status_msg.edit_text(err_text)
+            else:
+                await bot.send_message(chat_id=chat_id, text=err_text)
+
+        except Exception as exc:
+            logger.exception("Generatsiya xatosi user_id=%s topic=%r: %s", user_id, topic, exc)
+            if debited:
+                try:
+                    await change_balance(
+                        user_id=user_id,
+                        delta=SLIDE_COST,
+                        tx_type="slide_refund",
+                        note="Xato sabab kredit qaytarildi",
+                        username=username,
+                    )
+                except Exception:
+                    pass
+            err_text = "❌ Taqdimot yaratishda xatolik yuz berdi. Kredit qaytarildi."
+            if status_msg:
+                await status_msg.edit_text(err_text)
+            else:
+                await bot.send_message(chat_id=chat_id, text=err_text)
+
+        finally:
+            await _remove_file_safely(pptx_path)
+
+
+from aiogram import Router
+slide3d_router = Router(name='slide3d')
+
+class Slide3DFSM(StatesGroup):
+    waiting_topic = State()
+    waiting_count = State()
+    waiting_style = State()
+
+
+def _t3d_count_kb():
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🧊 5 slayd", callback_data="t3d_sc:5"),
+                InlineKeyboardButton(text="🧊 7 slayd", callback_data="t3d_sc:7"),
+                InlineKeyboardButton(text="🧊 10 slayd", callback_data="t3d_sc:10"),
+            ],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="t3d_sc:cancel")],
+        ]
+    )
+
+
+def _t3d_style_kb():
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🧊 Izometrik Neon 3D", callback_data="t3d_style:iso_neon")],
+            [InlineKeyboardButton(text="🌌 Kosmik Chuqurlik 3D", callback_data="t3d_style:space_3d")],
+            [InlineKeyboardButton(text="🏛️ Arxitektura & Shisha 3D", callback_data="t3d_style:glass_arch")],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="t3d_style:cancel")],
+        ]
+    )
+
+
+@slide3d_router.message(F.text.contains("3D taqdimot"))
+async def on_start_3d_slide(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await state.set_state(Slide3DFSM.waiting_topic)
+    await message.answer(
+        "🧊 <b>3D Taqdimot rejimi</b>\n\n"
+        "Hajmli 3D sahnalar va ko'rsatkichlar bilan taqdimot tayyorlash uchun "
+        "<b>mavzuni</b> kiriting:",
+        parse_mode="HTML",
+        reply_markup=back_keyboard() if "back_keyboard" in globals() else main_menu_keyboard(),
+    )
+
+
+@slide3d_router.message(Slide3DFSM.waiting_topic, F.text)
+async def on_3d_topic_entered(message: Message, state: FSMContext) -> None:
+    raw = (message.text or "").strip()
+    if not raw or raw in ALL_MENU_BUTTONS:
+        return
+    await state.update_data(t3d_topic=raw)
+    await state.set_state(Slide3DFSM.waiting_count)
+    await message.answer(
+        f"🧊 Mavzu qabul qilindi: <b>«{raw}»</b>\n\n"
+        "📌 <b>1-qadam:</b> 3D taqdimot uchun slaydlar sonini tanlang:",
+        parse_mode="HTML",
+        reply_markup=_t3d_count_kb(),
+    )
+
+
+@slide3d_router.callback_query(Slide3DFSM.waiting_count, F.data.startswith("t3d_sc:"))
+async def on_3d_count_selected(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()
+    code = (callback.data or "").split(":", 1)[1]
+    if code == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.edit_text("🚫 3D taqdimot yaratish bekor qilindi.")
+        return
+    try:
+        cnt = int(code)
+    except ValueError:
+        return
+    data = await state.get_data()
+    topic = data.get("t3d_topic", "3D Taqdimot")
+    await state.update_data(t3d_count=cnt)
+    await state.set_state(Slide3DFSM.waiting_style)
+    if callback.message:
+        await callback.message.edit_text(
+            f"🧊 Mavzu: <b>«{topic}»</b>\n"
+            f"📑 Slaydlar: <b>{cnt} ta</b>\n\n"
+            "🎨 <b>2-qadam:</b> 3D vizual uslubni tanlang:",
+            parse_mode="HTML",
+            reply_markup=_t3d_style_kb(),
+        )
+
+
+@slide3d_router.callback_query(Slide3DFSM.waiting_style, F.data.startswith("t3d_style:"))
+async def on_3d_style_selected(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    import asyncio, re, time
+    from pathlib import Path
+    from aiogram.types import FSInputFile
+    from ai.text_generator import _fallback_slides, generate_slides
+    from presentation.pptx_generator import build_3d_pptx
+
+    await callback.answer()
+    style_key = (callback.data or "").split(":", 1)[1]
+    if style_key == "cancel":
+        await state.clear()
+        if callback.message:
+            await callback.message.edit_text("🚫 3D taqdimot yaratish bekor qilindi.")
+        return
+
+    data = await state.get_data()
+    topic = str(data.get("t3d_topic") or "3D Taqdimot").strip()
+    cnt = int(data.get("t3d_count", 7))
+    await state.clear()
+
+    if callback.message is None:
+        return
+
+    status_msg = callback.message
+    await status_msg.edit_text(
+        f"⏳ <b>3D Taqdimot tayyorlanmoqda...</b>\n\n"
+        f"📌 Mavzu: <b>«{topic}»</b>\n"
+        f"📑 Slaydlar: <b>{cnt} ta</b>\n"
+        f"🧊 Uslub: <b>{style_key}</b>",
+        parse_mode="HTML",
+    )
+    await bot.send_chat_action(status_msg.chat.id, "upload_document")
+
+    user = callback.from_user
+    try:
+        async with _ai_semaphore:
+            slides_data = await asyncio.wait_for(
+                generate_slides(
+                    mavzu=topic,
+                    muallif=user.full_name or "",
+                    muassasa="",
+                    slayd_soni=cnt,
+                    tahlil_json={
+                        "mavzu": topic,
+                        "slayd_soni": cnt if "cnt" in locals() else slide_count,
+                        "maqsad": f"«{topic}» mavzusini chuqur tahlil qilish va amaliy natijalarni ko'rsatish",
+                        "asosiy_yonaltirishlar": ["Kirish va dolzarblik", "Nazariy asoslar", "Amaliy tahlil", "Xulosa"],
+                    },
+                    konsepsiya_json={
+                        "uslub": style_key if "style_key" in locals() else design_key,
+                        "vizual_daraja": "yuqori",
+                    },
+                    tur="3d_professional",
+                    daraja="bakalavr",
+                    user_id=user.id,
+                ),
+                timeout=120,
+            )
+    except Exception:
+        slides_data = _fallback_slides(topic, cnt)
+
+    files_dir = Path(FILES_DIR)
+    files_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^\w\-]+", "_", topic, flags=re.UNICODE).strip("_")[:40] or "3d_taqdimot"
+    out_path = files_dir / f"{user.id}_{int(time.time())}_3d_{safe_name}.pptx"
+
+    try:
+        built = await asyncio.to_thread(build_3d_pptx, slides_data, str(out_path), style_key)
+        final_path = Path(built) if built else out_path
+        await status_msg.answer_document(
+            FSInputFile(final_path, filename=f"3D_{safe_name}.pptx"),
+            caption=(
+                f"🧊 <b>3D Taqdimot tayyor!</b>\n"
+                f"📌 Mavzu: «{topic}»\n"
+                f"📑 Slaydlar: {cnt} ta\n"
+                f"🎨 Uslub: <code>{style_key}</code>"
+            ),
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(),
+        )
+        try:
+            await status_msg.delete()
+        except Exception:
+            pass
+    finally:
+        try:
+            out_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    setup_dispatcher(dp)
+
+    logger.info("Bot polling boshlanmoqda...")
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await bot.session.close()
+
+
+
+
+from aiogram.fsm.state import State, StatesGroup
+
+
+
+def setup_dispatcher(dp: Dispatcher) -> None:
+    dp.include_router(slide3d_router)
+
+    @dp.message(CommandStart())
+    async def cmd_start(message: Message, state: FSMContext) -> None:
+        await state.clear()
+        user_id = message.from_user.id if message.from_user else 0
+        username = message.from_user.username if message.from_user else None
+        user_info = await get_or_create_user(user_id=user_id, username=username)
+
+        await state.set_state(SlideCreationFSM.waiting_topic)
+        await message.answer(
+            "Assalomu alaykum! Taqdimot va hujjat yaratuvchi botga xush kelibsiz.\n"
+            f"💰 Joriy balansingiz: <b>{(user_info.get('balance', 0) if isinstance(user_info, dict) else (user_info[2] if isinstance(user_info, (tuple, list)) and len(user_info) > 2 else (user_info[1] if isinstance(user_info, (tuple, list)) and len(user_info) > 1 else 0)))}</b> kredit\n\n"
+            f"Taqdimot mavzusini yozing (maksimal {MAX_TOPIC_LEN} belgi):",
+            parse_mode="HTML",
+            reply_markup=main_menu_keyboard(),
+        )
+
+    @dp.message(Command("cancel"))
+    async def cmd_cancel(message: Message, state: FSMContext) -> None:
+        await state.clear()
+        await message.answer(
+            "Jarayon bekor qilindi. Menyudan kerakli bo‘limni tanlang yoki /start bosing.",
+            reply_markup=main_menu_keyboard(),
+        )
+
+    @dp.message(F.text == BTN_SLIDE)
+    async def on_start_slide_creation(message: Message, state: FSMContext) -> None:
+        await state.clear()
+        await state.set_state(SlideCreationFSM.waiting_topic)
+        await message.answer(
+            "<b>🆕 Professional Taqdimot (Slayd) yaratish</b>\n\n"
+            "Taqdimot mavzusini yuboring (masalan: <i>«O'zbekiston soliq tizimi va tasnifi»</i>).\n"
+            "Mavzudan so'ng slaydlar soni va dizayn uslubini tanlaysiz.",
+            parse_mode="HTML",
+            reply_markup=back_keyboard(),
+        )
+
+    @dp.message(F.text.in_(NON_DOC_COMING_SOON), ~F.text.contains("3D taqdimot"))
+    async def on_menu_coming_soon(message: Message, state: FSMContext) -> None:
+        await state.clear()
+        await message.answer(
+            "Bu bo'lim tez orada qo'shiladi 🛠",
+            reply_markup=main_menu_keyboard(),
+        )
+
+    @dp.message(F.text.in_({BTN_SUB_BALANCE, BTN_MY_FILES, BTN_BALANCE, BTN_FREE_GET, BTN_SETTINGS}), ~F.text.contains("3D taqdimot"))
+    async def on_menu_section_placeholder(message: Message, state: FSMContext) -> None:
+        await state.clear()
+        await message.answer(
+            "Bu bo'lim tez orada qo'shiladi 🛠",
+            reply_markup=main_menu_keyboard(),
+        )
+
+    # Hujjatlar routeri (Mustaqil ish, Referat, Kurs ishi, Diplom ishi, Maqola, Tezis, Insho/Essay)
+    dp.include_router(
+        create_documents_router(
+            files_dir=FILES_DIR,
+            user_locks=_user_locks,
+            ai_semaphore=_ai_semaphore,
+            tasks_set=_tasks,
+        )
+    )
+    dp.include_router(_extras_router)
+
+    # Slayd FSM handlerlari
+    @dp.message(SlideCreationFSM.waiting_topic, F.text)
+    async def on_topic_entered(message: Message, state: FSMContext) -> None:
+        raw = (message.text or "").strip()
+        if not raw or raw in ALL_MENU_BUTTONS:
+            return
+
+        await state.update_data(topic=raw)
+        await state.set_state(SlideCreationFSM.waiting_slide_count)
+        await message.answer(
+            f"✅ Mavzu qabul qilindi: <b>«{raw}»</b>\n\n"
+            "📌 <b>1-qadam:</b> Taqdimot uchun nechta slayd kerakligini tanlang:",
+            parse_mode="HTML",
+            reply_markup=slide_count_keyboard(),
+        )
+
+
+    @dp.callback_query(SlideCreationFSM.waiting_slide_count, F.data.startswith("sc:"))
+    async def on_slide_count_selected(callback: CallbackQuery, state: FSMContext) -> None:
+        await callback.answer()
+        code = (callback.data or "").split(":", 1)[1]
+        if code == "cancel":
+            await state.clear()
+            if callback.message:
+                await callback.message.edit_text("🚫 Taqdimot yaratish jarayoni bekor qilindi.")
+            return
+
+        try:
+            slide_count = int(code)
+        except ValueError:
+            await callback.answer("Noto'g'ri qiymat tanlandi.", show_alert=True)
+            return
+
+        data = await state.get_data()
+        topic = data.get("topic", "Taqdimot mavzusi")
+        await state.update_data(slide_count=slide_count)
+        await state.set_state(SlideCreationFSM.waiting_design)
+
+        if callback.message:
+            await callback.message.edit_text(
+                f"📊 Mavzu: <b>«{topic}»</b>\n"
+                f"📑 Slaydlar soni: <b>{slide_count} ta</b>\n\n"
+                "🎨 <b>2-qadam:</b> Taqdimot dizayn uslubini tanlang:",
+                parse_mode="HTML",
+                reply_markup=design_keyboard(),
+            )
+
+
+    busy_slide_users: set[int] = set()
+
+    async def _send_with_retry(func, *args, **kwargs):
+        from aiogram.exceptions import TelegramNetworkError
+
+        last_exc = None
+        for attempt in range(1, 4):
+            try:
+                return await func(*args, **kwargs)
+            except TelegramNetworkError as exc:
+                last_exc = exc
+                logger.warning("Telegram tarmoq xatosi (urinish %s/3): %s", attempt, exc)
+                await asyncio.sleep(2 * attempt)
+        raise last_exc
+
+    busy_slide_users: set[int] = set()
+
+    @dp.callback_query(SlideCreationFSM.waiting_design, F.data.startswith("design:"))
+    async def on_design_selected(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+        import asyncio
+        import importlib
+        import re
+        import time
+        from pathlib import Path
+
+        from aiogram.types import FSInputFile
+
+        import database as dbm
+        from ai.text_generator import TextGenerationError, generate_slides
+        from presentation.pptx_generator import build_pptx
+
+        design_key = (callback.data or "").split(":", 1)[1]
+
+        if design_key == "cancel":
+            await callback.answer()
+            await state.clear()
+            if callback.message:
+                await callback.message.edit_text("🚫 Taqdimot yaratish jarayoni bekor qilindi.")
+            return
+
+        if design_key == "back_sc":
+            await callback.answer()
+            data = await state.get_data()
+            topic = data.get("topic", "Taqdimot mavzusi")
+            await state.set_state(SlideCreationFSM.waiting_slide_count)
+            if callback.message:
+                await callback.message.edit_text(
+                    f"📊 Mavzu: <b>«{topic}»</b>\n\n"
+                    "📌 <b>1-qadam:</b> Taqdimot uchun nechta slayd kerakligini tanlang:",
+                    parse_mode="HTML",
+                    reply_markup=slide_count_keyboard(),
+                )
+            return
+
+        await callback.answer()
+
+        design_labels = {
+            "finance": "💼 Biznes & Moliya",
+            "minimal": "✨ Zamonaviy Minimal",
+            "academic": "🎓 Akademik & Ilmiy",
+            "navy": "🌊 To'q Ko'k Premium",
+            "emerald": "🌿 Yashil & Tabiiy",
+            "creative": "🚀 Kreativ & Dinamik",
+        }
+        design_name = design_labels.get(design_key, design_key)
+
+        data = await state.get_data()
+        topic = str(data.get("topic") or "").strip()
+        try:
+            slide_count = int(data.get("slide_count", 10))
+        except (TypeError, ValueError):
+            slide_count = 10
+
+        await state.clear()
+
+        if callback.message is None:
+            return
+
+        if not topic:
+            await callback.message.answer(
+                "⚠️ Mavzu topilmadi. Iltimos, jarayonni qaytadan boshlang.",
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+
+        user = callback.from_user
+        user_id = user.id
+
+        if user_id in busy_slide_users:
+            await callback.message.answer(
+                "⏳ Oldingi taqdimotingiz hali tayyorlanmoqda. Iltimos, kuting."
+            )
+            return
+
+        prices = getattr(dbm, "PRICES", {}) or {}
+        kind = next(
+            (k for k in ("slide", "slides", "presentation", "taqdimot", "slayd") if k in prices),
+            "slide",
+        )
+
+        # 1) Kredit va kunlik limitni oldindan tekshirish
+        try:
+            can_generate, reason = await dbm.check_can_generate(user_id, kind)
+        except Exception:
+            logger.exception("check_can_generate xatosi (user=%s)", user_id)
+            await callback.message.answer(
+                "⚠️ Balansni tekshirishda xatolik. Birozdan so'ng urinib ko'ring.",
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+
+        if not can_generate:
+            await callback.message.answer(
+                reason or "❌ Kredit yetarli emas yoki kunlik limit tugagan.",
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+
+        # Dizayn mavzusini (THEMES) qidirish
+        theme = None
+        for mod_name in ("presentation.pptx_generator", "presentation.themes", "themes", "config"):
+            try:
+                mod = importlib.import_module(mod_name)
+            except Exception:
+                continue
+            themes = getattr(mod, "THEMES", None)
+            if isinstance(themes, dict) and isinstance(themes.get(design_key), dict):
+                theme = themes[design_key]
+                break
+        if theme is None:
+            logger.warning("THEMES ichida '%s' dizayni topilmadi, standart dizayn ishlatiladi", design_key)
+
+        busy_slide_users.add(user_id)
+        status_msg = callback.message
+        out_path: Path | None = None
+        charged = False
+
+        try:
+            await status_msg.edit_text(
+                "⏳ <b>Taqdimot tayyorlanmoqda...</b>\n\n"
+                f"📌 Mavzu: <b>«{topic}»</b>\n"
+                f"📑 Slaydlar soni: <b>{slide_count} ta</b>\n"
+                f"🎨 Dizayn: <b>{design_name}</b>\n\n"
+                "🧠 1/2: AI slayd matnlarini yozmoqda (30-90 soniya)...",
+                parse_mode="HTML",
+            )
+            await bot.send_chat_action(callback.message.chat.id, "upload_document")
+
+            # 2) AI orqali slayd matni
+            async with _ai_semaphore:
+                try:
+                    slides_data = await asyncio.wait_for(
+                        generate_slides(
+                            mavzu=topic,
+                            muallif=user.full_name or "",
+                            muassasa="",
+                            slayd_soni=slide_count,
+                            tahlil_json={},
+                            konsepsiya_json={},
+                            tur="professional",
+                            daraja="bakalavr",
+                            user_id=user_id,
+                        ),
+                        timeout=300,
+                    )
+                except Exception as ai_exc:
+                    logger.exception("generate_slides xatosi, zaxira tuzilma ishlatiladi: %s", ai_exc)
+                    from ai.text_generator import _fallback_slides
+                    slides_data = _fallback_slides(topic, slide_count)
+
+            try:
+                await status_msg.edit_text(
+                    "⏳ <b>Taqdimot tayyorlanmoqda...</b>\n\n"
+                    f"📌 Mavzu: <b>«{topic}»</b>\n"
+                    f"🎨 Dizayn: <b>{design_name}</b>\n\n"
+                    "🎨 2/2: Slaydlar dizayn qilinmoqda...",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                pass
+
+            # 3) .pptx faylni alohida oqimda yig'ish (bot muzlamasligi uchun)
+            files_dir = Path(FILES_DIR)
+            files_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = re.sub(r"[^\w\-]+", "_", topic, flags=re.UNICODE).strip("_")[:40] or "taqdimot"
+            out_path = files_dir / f"{user_id}_{int(time.time())}_{safe_name}.pptx"
+
+            built = await asyncio.to_thread(
+                build_pptx,
+                slides_data,
+                str(out_path),
+                design_key if theme is not None else None,
+                None,
+                theme,
+            )
+            final_path = Path(built) if built else out_path
+            if not final_path.exists():
+                raise RuntimeError(f"PPTX fayl yaratilmadi: {final_path}")
+
+            # 4) Kreditni yechish (muvaffaqiyatli generatsiyadan keyin)
+            try:
+                await dbm.charge_credit_for_generation(
+                    user_id, kind, note=topic[:100], username=user.username
+                )
+                charged = True
+            except (dbm.InsufficientBalanceError, dbm.DailyLimitExceededError) as limit_exc:
+                await status_msg.answer(
+                    f"❌ {limit_exc}" if str(limit_exc) else "❌ Kredit yetarli emas yoki kunlik limit tugagan.",
+                    reply_markup=main_menu_keyboard(),
+                )
+                return
+
+            # 5) Faylni yuborish
+            sent = await status_msg.answer_document(
+                FSInputFile(final_path, filename=f"{safe_name}.pptx"),
+                caption=(
+                    f"✅ <b>Taqdimot tayyor!</b>\n"
+                    f"📌 Mavzu: «{topic}»\n"
+                    f"📑 Slaydlar: {slide_count} ta\n"
+                    f"🎨 Dizayn: {design_name}"
+                ),
+                parse_mode="HTML",
+                reply_markup=main_menu_keyboard(),
+            )
+
+            # 6) Fayl tarixiga saqlash
+            try:
+                if sent.document:
+                    await dbm.add_file(user_id, kind, topic[:200], sent.document.file_id)
+            except Exception:
+                logger.exception("add_file xatosi (user=%s)", user_id)
+
+            try:
+                await status_msg.delete()
+            except Exception:
+                pass
+
+        except asyncio.TimeoutError:
+            logger.error("Slayd generatsiyasi vaqt chegarasidan oshdi (user=%s, topic=%s)", user_id, topic)
+            if charged:
+                try:
+                    await dbm.refund_credit_for_generation(user_id, kind, note="timeout")
+                except Exception:
+                    logger.exception("refund xatosi")
+            await status_msg.answer(
+                "⌛ AI javobi juda uzoq cho'zildi. Kredit yechilmadi, iltimos qayta urinib ko'ring.",
+                reply_markup=main_menu_keyboard(),
+            )
+        except TextGenerationError:
+            logger.exception("TextGenerationError (user=%s)", user_id)
+            await status_msg.answer(
+                "⚠️ AI hozir javob bera olmadi. Kredit yechilmadi, birozdan so'ng qayta urinib ko'ring.",
+                reply_markup=main_menu_keyboard(),
+            )
+        except Exception:
+            logger.exception("Slayd yaratishda xatolik (user=%s, topic=%s)", user_id, topic)
+            if charged:
+                try:
+                    await dbm.refund_credit_for_generation(user_id, kind, note="xatolik")
+                except Exception:
+                    logger.exception("refund xatosi")
+            await status_msg.answer(
+                "⚠️ Taqdimot yaratishda kutilmagan xatolik yuz berdi. "
+                "Kredit yechilmadi yoki qaytarildi. Iltimos, qayta urinib ko'ring.",
+                reply_markup=main_menu_keyboard(),
+            )
+        finally:
+            busy_slide_users.discard(user_id)
+            if out_path is not None:
+                try:
+                    out_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+    @dp.callback_query(F.data.startswith("sc:") | F.data.startswith("design:"))
+    async def on_stale_slide_callback(callback: CallbackQuery, state: FSMContext) -> None:
+        await callback.answer()
+        await state.clear()
+        if callback.message:
+            await callback.message.edit_text("Bu tugma eskirgan, /start bosing.")
+
+
+from handlers.extras import router as _extras_router
+from keyboards import back_keyboard
+
+async def main() -> None:
+    token = (os.environ.get("BOT_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError(".env ichida BOT_TOKEN topilmadi.")
+
+    await init_db()
+
+    from aiogram.client.session.aiohttp import AiohttpSession
+    bot = Bot(token=token, session=AiohttpSession(timeout=180))
+    dp = Dispatcher()
+    setup_dispatcher(dp)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await bot.session.close()
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Bot to'xtatildi.")

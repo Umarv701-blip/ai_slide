@@ -1,0 +1,303 @@
+﻿from __future__ import annotations
+
+import io
+import math
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+THEMES: dict[str, dict[str, Any]] = {
+    "navy": {
+        "label": "To'q Ko'k Premium",
+        "bg": RGBColor(9, 20, 44),
+        "card": RGBColor(16, 34, 72),
+        "accent": RGBColor(56, 189, 248),
+        "gold": RGBColor(250, 204, 21),
+        "text": RGBColor(248, 250, 252),
+        "muted": RGBColor(148, 179, 218),
+        "panel_bg": (15, 33, 70),
+        "panel_card": (23, 46, 94),
+        "c1": (56, 189, 248),
+        "c2": (250, 204, 21),
+    },
+    "finance": {
+        "label": "Biznes & Moliya",
+        "bg": RGBColor(15, 23, 42),
+        "card": RGBColor(25, 38, 60),
+        "accent": RGBColor(16, 185, 129),
+        "gold": RGBColor(110, 231, 183),
+        "text": RGBColor(241, 245, 249),
+        "muted": RGBColor(148, 163, 184),
+        "panel_bg": (22, 34, 54),
+        "panel_card": (31, 47, 74),
+        "c1": (16, 185, 129),
+        "c2": (56, 189, 248),
+    },
+    "minimal": {
+        "label": "Zamonaviy Minimal",
+        "bg": RGBColor(245, 247, 250),
+        "card": RGBColor(255, 255, 255),
+        "accent": RGBColor(37, 99, 235),
+        "gold": RGBColor(29, 78, 216),
+        "text": RGBColor(15, 23, 42),
+        "muted": RGBColor(100, 116, 139),
+        "panel_bg": (235, 240, 248),
+        "panel_card": (255, 255, 255),
+        "c1": (37, 99, 235),
+        "c2": (99, 102, 241),
+    },
+    "academic": {
+        "label": "Akademik & Ilmiy",
+        "bg": RGBColor(26, 23, 21),
+        "card": RGBColor(40, 36, 33),
+        "accent": RGBColor(217, 119, 6),
+        "gold": RGBColor(251, 191, 36),
+        "text": RGBColor(250, 250, 249),
+        "muted": RGBColor(180, 174, 168),
+        "panel_bg": (36, 32, 29),
+        "panel_card": (50, 45, 41),
+        "c1": (217, 119, 6),
+        "c2": (251, 191, 36),
+    },
+    "emerald": {
+        "label": "Yashil & Tabiiy",
+        "bg": RGBColor(11, 33, 27),
+        "card": RGBColor(18, 52, 43),
+        "accent": RGBColor(52, 211, 153),
+        "gold": RGBColor(163, 230, 53),
+        "text": RGBColor(240, 253, 244),
+        "muted": RGBColor(134, 239, 172),
+        "panel_bg": (16, 46, 38),
+        "panel_card": (24, 64, 53),
+        "c1": (52, 211, 153),
+        "c2": (163, 230, 53),
+    },
+    "creative": {
+        "label": "Kreativ & Dinamik",
+        "bg": RGBColor(22, 13, 44),
+        "card": RGBColor(37, 22, 72),
+        "accent": RGBColor(236, 72, 153),
+        "gold": RGBColor(192, 132, 252),
+        "text": RGBColor(253, 244, 255),
+        "muted": RGBColor(196, 181, 253),
+        "panel_bg": (31, 18, 62),
+        "panel_card": (46, 28, 88),
+        "c1": (236, 72, 153),
+        "c2": (168, 85, 247),
+    },
+}
+
+
+def _load_font(size: int, bold: bool = False):
+    candidates = (
+        ["C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/calibrib.ttf", "arialbd.ttf"]
+        if bold
+        else ["C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/calibri.ttf", "arial.ttf"]
+    )
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size=size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+def _render_fast_visual(
+    design_key: str,
+    title: str,
+    bullets: list[str],
+    slide_index: int,
+    cfg: dict[str, Any],
+) -> bytes:
+    w, h = 760, 520
+    img = Image.new("RGB", (w, h), cfg["panel_bg"])
+    draw = ImageDraw.Draw(img)
+
+    c1 = cfg["c1"]
+    c2 = cfg["c2"]
+    is_light = design_key == "minimal"
+    fg_main = (15, 23, 42) if is_light else (248, 250, 252)
+    fg_sub = (71, 85, 105) if is_light else (186, 204, 232)
+
+    draw.rounded_rectangle([16, 16, w - 16, h - 16], radius=24, fill=cfg["panel_card"], outline=c1, width=2)
+
+    f_badge = _load_font(18, bold=True)
+    f_head = _load_font(22, bold=True)
+    f_body = _load_font(17, bold=False)
+
+    # Yuqori qator: o'ngda aniq sig'adigan badge
+    badge_txt = f"#{slide_index}"
+    draw.rounded_rectangle([w - 110, 32, w - 34, 70], radius=12, fill=c1)
+    draw.text((w - 88, 40), badge_txt, fill=(10, 20, 40) if not is_light else (255, 255, 255), font=f_badge)
+
+    draw.text((38, 38), (title or "Bo'lim")[:36], fill=fg_main, font=f_head)
+
+    mode = slide_index % 3
+    if mode == 1:
+        # Ko'rsatkich kartochkalari (metrics grid)
+        metrics = [
+            ("Asosiy ko'rsatkich", f"{65 + (slide_index * 7) % 30}%", c1),
+            ("Samaradorlik", f"+{18 + (slide_index * 5) % 25}%", c2),
+            ("Qamrov darajasi", f"{70 + (slide_index * 4) % 25}%", c1),
+            ("Bosqichlar", f"{max(3, (slide_index % 6) + 2)} ta", c2),
+        ]
+        coords = [(38, 96), (392, 96), (38, 236), (392, 236)]
+        for (lbl, val, col), (x0, y0) in zip(metrics, coords):
+            draw.rounded_rectangle([x0, y0, x0 + 330, y0 + 118], radius=16, fill=cfg["panel_bg"], outline=col, width=2)
+            draw.text((x0 + 18, y0 + 18), lbl, fill=fg_sub, font=f_body)
+            draw.text((x0 + 18, y0 + 54), val, fill=col, font=_load_font(30, bold=True))
+    elif mode == 2:
+        # Gorizontal progress satrlari
+        items = bullets[:3] if bullets else ["Tahlil", "Tizimlashtirish", "Natija"]
+        for i, txt in enumerate(items):
+            y0 = 104 + i * 116
+            pct = 0.55 + 0.35 * abs(math.sin(slide_index * 0.8 + i))
+            draw.text((38, y0), txt[:48], fill=fg_main, font=f_body)
+            draw.rounded_rectangle([38, y0 + 34, w - 38, y0 + 62], radius=10, fill=cfg["panel_bg"])
+            bar_w = int((w - 76) * pct)
+            draw.rounded_rectangle([38, y0 + 34, 38 + max(60, bar_w), y0 + 62], radius=10, fill=c1 if i % 2 == 0 else c2)
+            draw.text((w - 105, y0), f"{int(pct * 100)}%", fill=c2 if i % 2 == 0 else c1, font=f_badge)
+    else:
+        # Vertikal ustunlar
+        base_y = 435
+        for idx in range(5):
+            ratio = 0.35 + 0.6 * abs(math.sin(slide_index * 0.65 + idx * 0.9))
+            bh = int(260 * ratio)
+            x0 = 56 + idx * 134
+            y0 = base_y - bh
+            col = c1 if idx % 2 == 0 else c2
+            draw.rounded_rectangle([x0, y0, x0 + 96, base_y], radius=12, fill=col)
+            draw.text((x0 + 18, y0 - 28), f"{int(ratio * 100)}%", fill=fg_main, font=f_badge)
+
+    # Pastki qisqa izoh kartochkasi (och/to'q kontrast bilan)
+    note_bg = (226, 232, 240) if is_light else (10, 20, 40)
+    draw.rounded_rectangle([38, 452, w - 38, 492], radius=10, fill=note_bg)
+    note_txt = (bullets[0] if bullets else cfg["label"])[:58]
+    draw.text((52, 461), note_txt, fill=fg_sub, font=f_body)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=False)
+    return buf.getvalue()
+
+
+def _normalize_slides(slides_data: Any) -> list[dict[str, Any]]:
+    if isinstance(slides_data, dict):
+        for key in ("slides", "items", "data"):
+            if isinstance(slides_data.get(key), list):
+                slides_data = slides_data[key]
+                break
+    if not isinstance(slides_data, list) or not slides_data:
+        return [
+            {
+                "title": "Taqdimot",
+                "subtitle": "Asosiy tahlil va xulosalar",
+                "bullets": ["Mavzuning dolzarbligi", "Asosiy yo'nalishlar", "Amaliy xulosalar"],
+            }
+        ]
+    normalized: list[dict[str, Any]] = []
+    for i, item in enumerate(slides_data, start=1):
+        if isinstance(item, dict):
+            title = str(item.get("title") or item.get("heading") or f"{i}-slayd").strip()
+            subtitle = str(item.get("subtitle") or item.get("lead") or "").strip()
+            raw_bullets = item.get("bullets") or item.get("points") or item.get("content") or []
+            if isinstance(raw_bullets, str):
+                bullets = [b.strip("•- \t") for b in raw_bullets.splitlines() if b.strip()]
+            elif isinstance(raw_bullets, list):
+                bullets = [str(b).strip("•- \t") for b in raw_bullets if str(b).strip()]
+            else:
+                bullets = []
+            normalized.append({"title": title, "subtitle": subtitle, "bullets": bullets[:5]})
+        else:
+            normalized.append({"title": f"{i}-slayd", "subtitle": "", "bullets": [str(item)]})
+    return normalized
+
+
+def build_pptx(
+    slides_data: Any,
+    output_path: str,
+    design_key: str | None = None,
+    template_path: str | None = None,
+    theme: dict[str, Any] | None = None,
+) -> str:
+    key = (design_key or "navy").lower().strip()
+    cfg = dict(THEMES.get(key, THEMES["navy"]))
+    if isinstance(theme, dict):
+        cfg.update(theme)
+
+    prs = Presentation(template_path) if template_path else Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank_layout = prs.slide_layouts[6]
+
+    items = _normalize_slides(slides_data)
+
+    for idx, sl in enumerate(items, start=1):
+        slide = prs.slides.add_slide(blank_layout)
+
+        bg = slide.background
+        fill = bg.fill
+        fill.solid()
+        fill.fore_color.rgb = cfg["bg"]
+
+        top_bar = slide.shapes.add_shape(1, Inches(0), Inches(0), Inches(13.333), Inches(0.12))
+        top_bar.fill.solid()
+        top_bar.fill.fore_color.rgb = cfg["accent"]
+        top_bar.line.fill.background()
+
+        title_box = slide.shapes.add_textbox(Inches(0.65), Inches(0.42), Inches(6.5), Inches(1.1))
+        tf_title = title_box.text_frame
+        tf_title.word_wrap = True
+        p0 = tf_title.paragraphs[0]
+        p0.text = sl["title"]
+        p0.font.size = Pt(28)
+        p0.font.bold = True
+        p0.font.color.rgb = cfg["text"]
+
+        if sl.get("subtitle"):
+            p_sub = tf_title.add_paragraph()
+            p_sub.text = sl["subtitle"]
+            p_sub.font.size = Pt(14)
+            p_sub.font.color.rgb = cfg.get("gold", cfg["accent"])
+
+        card = slide.shapes.add_shape(1, Inches(0.65), Inches(1.68), Inches(6.45), Inches(4.95))
+        card.fill.solid()
+        card.fill.fore_color.rgb = cfg["card"]
+        card.line.color.rgb = cfg["accent"]
+        card.line.width = Pt(1.25)
+
+        tf_body = card.text_frame
+        tf_body.word_wrap = True
+        tf_body.margin_left = Inches(0.32)
+        tf_body.margin_right = Inches(0.32)
+        tf_body.margin_top = Inches(0.28)
+
+        bullets = sl.get("bullets") or ["Asosiy ma'lumotlar tahlili"]
+        for b_idx, b_text in enumerate(bullets):
+            para = tf_body.paragraphs[0] if b_idx == 0 else tf_body.add_paragraph()
+            para.text = f"▸ {b_text}"
+            para.font.size = Pt(16)
+            para.font.color.rgb = cfg["text"]
+            para.space_after = Pt(10)
+
+        png_bytes = _render_fast_visual(key, sl["title"], bullets, idx, cfg)
+        slide.shapes.add_picture(
+            io.BytesIO(png_bytes),
+            Inches(7.35),
+            Inches(1.68),
+            width=Inches(5.32),
+        )
+
+        footer_box = slide.shapes.add_textbox(Inches(0.65), Inches(6.9), Inches(12.0), Inches(0.35))
+        p_ft = footer_box.text_frame.paragraphs[0]
+        p_ft.text = f"{cfg.get('label', key)}  •  {idx} / {len(items)}"
+        p_ft.font.size = Pt(11)
+        p_ft.font.color.rgb = cfg["muted"]
+
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out))
+    return str(out)

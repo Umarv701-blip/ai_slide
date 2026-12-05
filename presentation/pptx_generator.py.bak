@@ -1,0 +1,292 @@
+# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\presentation\pptx_generator.py
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+from presentation.themes import (
+    ALLOWED_FONTS,
+    THEMES,
+    contrast_ratio,
+    ensure_contrasting_text,
+    normalize_hex,
+    select_theme,
+)
+
+
+def _hex_to_rgb_color(hex_val: str, fallback_hex: str = "#0F172A") -> RGBColor:
+    clean = normalize_hex(hex_val, fallback_hex).lstrip("#")
+    return RGBColor(int(clean[0:2], 16), int(clean[2:4], 16), int(clean[4:6], 16))
+
+
+def _safe_font(font_name: Any, fallback: str = "Calibri") -> str:
+    name = str(font_name or "").strip()
+    return name if name in ALLOWED_FONTS else fallback
+
+
+def _fit_font_size(text_lines: list[str], base_pt: float = 20.0, min_pt: float = 14.0) -> Pt:
+    total_chars = sum(len(line or "") for line in text_lines)
+    if total_chars > 420:
+        return Pt(max(min_pt, base_pt - 4.0))
+    if total_chars > 260:
+        return Pt(max(min_pt, base_pt - 2.0))
+    return Pt(base_pt)
+
+
+def _clamp_bullet(text: str, max_words: int = 12) -> str:
+    words = (text or "").strip().split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words]).rstrip(",;:-") + "..."
+
+
+def _limit_words_for_box(text: str, max_chars: int = 240) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + "..."
+
+
+def _set_speaker_notes(slide: Any, note_text: str) -> None:
+    cleaned = (note_text or "").strip()
+    if not cleaned:
+        return
+    notes_slide = slide.notes_slide
+    notes_tf = notes_slide.notes_text_frame
+    notes_tf.text = cleaned
+
+
+def _resolve_active_theme(data: dict[str, Any], theme: dict[str, Any] | None = None) -> dict[str, Any]:
+    if isinstance(theme, dict) and isinstance(theme.get("ranglar"), dict):
+        preset = select_theme(str(data.get("mavzu_turi") or "ilmiy"))
+        merged = dict(preset)
+        merged.update(theme)
+        r_raw = theme.get("ranglar") or {}
+        fon = normalize_hex(r_raw.get("fon"), preset["ranglar"]["fon"])
+        matn = normalize_hex(r_raw.get("matn"), preset["ranglar"]["matn"])
+        if contrast_ratio(matn, fon) < 4.5:
+            matn = ensure_contrasting_text(matn, fon, min_ratio=4.5)
+        merged["ranglar"] = {
+            "asosiy": normalize_hex(r_raw.get("asosiy"), preset["ranglar"]["asosiy"]),
+            "ikkilamchi": normalize_hex(r_raw.get("ikkilamchi"), preset["ranglar"]["ikkilamchi"]),
+            "fon": fon,
+            "matn": matn,
+            "urgu": normalize_hex(r_raw.get("urgu"), preset["ranglar"]["urgu"]),
+        }
+        f_raw = theme.get("shriftlar") or {}
+        merged["shriftlar"] = {
+            "sarlavha": _safe_font(f_raw.get("sarlavha"), preset["shriftlar"]["sarlavha"]),
+            "matn": _safe_font(f_raw.get("matn"), preset["shriftlar"]["matn"]),
+        }
+        s_raw = theme.get("olchamlar") or {}
+        merged["olchamlar"] = {
+            "sarlavha_pt": int(s_raw.get("sarlavha_pt", preset["olchamlar"]["sarlavha_pt"])),
+            "matn_pt": int(s_raw.get("matn_pt", preset["olchamlar"]["matn_pt"])),
+            "izoh_pt": int(s_raw.get("izoh_pt", preset["olchamlar"]["izoh_pt"])),
+        }
+        return merged
+
+    if isinstance(data.get("theme"), dict) and isinstance(data["theme"].get("ranglar"), dict):
+        return _resolve_active_theme(data, data["theme"])
+
+    topic_type = str(data.get("mavzu_turi") or data.get("theme_key") or "ilmiy")
+    return select_theme(topic_type)
+
+
+def _apply_slide_background(slide: Any, bg_hex: str) -> None:
+    bg = slide.background
+    fill = bg.fill
+    fill.solid()
+    fill.fore_color.rgb = _hex_to_rgb_color(bg_hex, "#FFFFFF")
+
+
+def _add_visual_box(
+    slide: Any,
+    vizual: dict[str, Any],
+    tur_mode: str,
+    active_theme: dict[str, Any],
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+    images_map: dict[int, str] | None = None,
+    slide_num: int = 1,
+) -> None:
+    v_fmt = str(vizual.get("format") or "infografika").strip().lower()
+    v_desc = str(vizual.get("tavsif") or "Vizual ko'rsatma").strip()
+    v_prompt = str(vizual.get("rasm_prompt_en") or "").strip()
+
+    if tur_mode == "professional" and images_map and slide_num in images_map:
+        img_path = Path(images_map[slide_num])
+        if img_path.exists():
+            slide.shapes.add_picture(str(img_path), Inches(left), Inches(top), width=Inches(width))
+            return
+
+    ranglar = active_theme["ranglar"]
+    matn_font = _safe_font(active_theme["shriftlar"].get("matn"), "Calibri")
+    box_bg = ranglar["ikkilamchi"] if contrast_ratio(ranglar["matn"], ranglar["ikkilamchi"]) >= 4.5 else ranglar["fon"]
+
+    shape = slide.shapes.add_shape(1, Inches(left), Inches(top), Inches(width), Inches(height))
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = _hex_to_rgb_color(box_bg, ranglar["fon"])
+    shape.line.color.rgb = _hex_to_rgb_color(ranglar["urgu"], ranglar["asosiy"])
+
+    if tur_mode == "professional" and v_fmt == "rasm":
+        label = f"[RASM - PROFESSIONAL]\n{v_desc}\nPrompt: {v_prompt[:140]}"
+    else:
+        label = f"[{v_fmt.upper()}]\n{v_desc}"
+
+    tf = shape.text_frame
+    tf.word_wrap = True
+    tf.text = _limit_words_for_box(label, max_chars=240)
+    box_text_color = ensure_contrasting_text(ranglar["matn"], box_bg, min_ratio=4.5)
+    for p in tf.paragraphs:
+        p.font.name = matn_font
+        p.font.size = Pt(13)
+        p.font.color.rgb = _hex_to_rgb_color(box_text_color, ranglar["matn"])
+
+
+def build_pptx(
+    data: dict[str, Any],
+    output_path: str | Path = "output_presentation.pptx",
+    tur: str | None = None,
+    images_map: dict[int, str] | None = None,
+    theme: dict[str, Any] | None = None,
+) -> str:
+    """
+    Taqdimot ma'lumotlaridan .pptx fayl yaratadi.
+    THEMES / maxsus dizayn ranglari, shriftlari va 4.5:1 kontrast nazorati bilan ishlaydi.
+    """
+    active_theme = _resolve_active_theme(data, theme=theme)
+    ranglar = active_theme["ranglar"]
+    shriftlar = active_theme["shriftlar"]
+    olchamlar = active_theme["olchamlar"]
+
+    title_font = _safe_font(shriftlar.get("sarlavha"), "Calibri")
+    body_font = _safe_font(shriftlar.get("matn"), "Calibri")
+    title_pt = int(olchamlar.get("sarlavha_pt", 40))
+    body_pt = int(olchamlar.get("matn_pt", 20))
+    note_pt = int(olchamlar.get("izoh_pt", 12))
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank_layout = prs.slide_layouts[6]
+
+    mode = (tur or data.get("tur") or "professional").strip().lower()
+    if mode not in ("oddiy", "professional"):
+        mode = "professional"
+
+    raw_slides = data.get("slaydlar")
+    if not isinstance(raw_slides, list) or not raw_slides:
+        raw_slides = data.get("slides") if isinstance(data.get("slides"), list) else []
+
+    if not raw_slides:
+        raw_slides = [
+            {
+                "nomer": 1,
+                "tur": "muqova",
+                "sarlavha": str(data.get("mavzu") or data.get("title") or "Taqdimot"),
+                "tezislar": [
+                    f"Muallif: {data.get('muallif') or 'Ko\'rsatilmagan'}",
+                    f"Muassasa: {data.get('muassasa') or 'Ko\'rsatilmagan'}",
+                ],
+                "spiker_izohi": "Taqdimotga xush kelibsiz.",
+                "vizual": {"format": "ikonka", "tavsif": "Muqova"},
+                "joylashuv": "ikki_ustun",
+            }
+        ]
+
+    for idx, item in enumerate(raw_slides, start=1):
+        if not isinstance(item, dict):
+            continue
+        slide = prs.slides.add_slide(blank_layout)
+        _apply_slide_background(slide, ranglar["fon"])
+
+        slide_num = int(item.get("nomer") or idx)
+        slide_type = str(item.get("tur") or ("muqova" if idx == 1 else "kontent")).strip().lower()
+        title_text = _clamp_bullet(str(item.get("sarlavha") or item.get("title") or f"{idx}-slayd"), max_words=10)
+
+        title_box = slide.shapes.add_textbox(Inches(0.8), Inches(0.45), Inches(11.7), Inches(0.95))
+        title_tf = title_box.text_frame
+        title_tf.word_wrap = True
+        title_tf.text = title_text
+        for p in title_tf.paragraphs:
+            p.font.name = title_font
+            p.font.size = Pt(min(44, max(36, title_pt)) if slide_type == "muqova" else min(36, max(24, title_pt - 8)))
+            p.font.bold = True
+            p.font.color.rgb = _hex_to_rgb_color(ranglar["asosiy"], ranglar["matn"])
+
+        raw_bullets = item.get("tezislar")
+        if not isinstance(raw_bullets, list):
+            raw_bullets = item.get("bullets") if isinstance(raw_bullets, list) else []
+        bullets = [_clamp_bullet(str(b), max_words=12) for b in raw_bullets if str(b).strip()][:5]
+
+        if slide_type == "muqova":
+            author = str(data.get("muallif") or "").strip()
+            inst = str(data.get("muassasa") or "").strip()
+            if author and all(author.lower() not in b.lower() for b in bullets):
+                bullets.append(_clamp_bullet(f"Muallif: {author}", 12))
+            if inst and all(inst.lower() not in b.lower() for b in bullets):
+                bullets.append(_clamp_bullet(f"Muassasa: {inst}", 12))
+
+        layout = str(item.get("joylashuv") or "").strip()
+        vizual = item.get("vizual") if isinstance(item.get("vizual"), dict) else {}
+
+        has_visual_side = layout in ("matn_chapda_rasm_ongda", "matn_ongda_rasm_chapda")
+        if has_visual_side:
+            text_left = 6.9 if layout == "matn_ongda_rasm_chapda" else 0.8
+            viz_left = 0.8 if layout == "matn_ongda_rasm_chapda" else 6.9
+            text_width = 5.6
+            viz_width = 5.6
+        else:
+            text_left = 0.8
+            text_width = 6.8 if slide_type != "muqova" else 11.5
+            viz_left = 7.9
+            viz_width = 4.6
+
+        body_box = slide.shapes.add_textbox(Inches(text_left), Inches(1.65), Inches(text_width), Inches(4.9))
+        body_tf = body_box.text_frame
+        body_tf.word_wrap = True
+        chosen_pt = _fit_font_size(bullets, base_pt=float(max(18, min(24, body_pt))), min_pt=14.0)
+
+        for b_idx, bullet in enumerate(bullets):
+            p = body_tf.paragraphs[0] if b_idx == 0 else body_tf.add_paragraph()
+            p.text = f"• {bullet}"
+            p.space_after = Pt(12)
+            p.font.name = body_font
+            p.font.size = chosen_pt
+            p.font.color.rgb = _hex_to_rgb_color(ranglar["matn"], "#0F172A")
+
+        if slide_type != "muqova":
+            _add_visual_box(
+                slide=slide,
+                vizual=vizual,
+                tur_mode=mode,
+                active_theme=active_theme,
+                left=viz_left,
+                top=1.65,
+                width=viz_width,
+                height=4.5,
+                images_map=images_map,
+                slide_num=slide_num,
+            )
+
+        footer_box = slide.shapes.add_textbox(Inches(0.8), Inches(6.85), Inches(11.7), Inches(0.4))
+        footer_tf = footer_box.text_frame
+        footer_tf.text = f"{slide_num} / {len(raw_slides)}"
+        for p in footer_tf.paragraphs:
+            p.font.name = body_font
+            p.font.size = Pt(max(11, min(14, note_pt)))
+            p.font.color.rgb = _hex_to_rgb_color(ranglar["matn"], ranglar["ikkilamchi"])
+
+        note_text = str(item.get("spiker_izohi") or item.get("speaker_notes") or item.get("notes") or "").strip()
+        _set_speaker_notes(slide, note_text)
+
+    out_file = Path(output_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out_file))
+    return str(out_file)

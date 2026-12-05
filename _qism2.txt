@@ -1,0 +1,1997 @@
+﻿=== 2. DATABASE.PY FUNKSIYA IMZOLARI ===
+
+> database.py:32:def _utc_now_iso() -> str:
+  database.py:33:    """Joriy UTC vaqtni ISO formatda qaytaradi."
+""
+  database.py:34:    return datetime.now(timezone.utc).isoformat(
+)
+  database.py:35:
+  database.py:36:
+> database.py:37:def _utc_now_ts() -> int:
+  database.py:38:    """Joriy UTC vaqtni butun sonli Unix timesta
+mp ko'rinishida qaytaradi."""
+  database.py:39:    return int(time.time())
+  database.py:40:
+  database.py:41:
+> database.py:42:def _utc_today_str() -> str:
+  database.py:43:    """Joriy UTC sanani YYYY-MM-DD formatda qayt
+aradi."""
+  database.py:44:    return datetime.now(timezone.utc).strftime("
+%Y-%m-%d")
+  database.py:45:
+  database.py:46:
+> database.py:47:def _normalize_topic_key(mavzu: str) -> str:
+  database.py:48:    """Mavzu matnini keshda solishtirish uchun n
+ormallashtiradi."""
+  database.py:49:    return " ".join((mavzu or "").strip().lower(
+).split())
+  database.py:50:
+  database.py:51:
+> database.py:52:def _normalize_level(daraja: str) -> str:
+  database.py:53:    """Daraja qiymatini standart ko'rinishga kel
+tiradi."""
+  database.py:54:    cleaned = (daraja or "bakalavr").strip().low
+er()
+  database.py:55:    if cleaned in {"maktab", "bakalavr", "magist
+r"}:
+  database.py:56:        return cleaned
+  database.py:57:    return "bakalavr"
+> database.py:60:async def _get_table_columns(db: aiosqlite.Conne
+ction, table_name: str) -> set[str]:
+  database.py:61:    """Jadvaldagi mavjud ustun nomlarini PRAGMA 
+table_info orqali oladi."""
+  database.py:62:    cursor = await db.execute(f"PRAGMA table_inf
+o({table_name});")
+  database.py:63:    rows = await cursor.fetchall()
+  database.py:64:    return {str(row[1]) for row in rows}
+  database.py:65:
+> database.py:67:async def run_migrations(db: aiosqlite.Connectio
+n) -> None:
+  database.py:68:    """Mavjud jadvallarni o'chirmasdan yangi ust
+unlarni xavfsiz qo'shadi."""
+  database.py:69:    user_columns = await _get_table_columns(db, 
+"users")
+  database.py:70:    migrations: list[tuple[str, str]] = [
+  database.py:71:        ("last_free_at", "ALTER TABLE users ADD 
+COLUMN last_free_at INTEGER;"),
+  database.py:72:        ("referred_by", "ALTER TABLE users ADD C
+OLUMN referred_by INTEGER;"),
+> database.py:122:async def init_db(db_path: str | Path | None = 
+None) -> Path:
+  database.py:123:    """Bazani ishga tushiradi, jadvallarni yara
+tadi va migratsiyalarni bajaradi."""
+  database.py:124:    target = Path(db_path) if db_path else DB_P
+ATH
+  database.py:125:    target.parent.mkdir(parents=True, exist_ok=
+True)
+  database.py:126:
+  database.py:127:    async with aiosqlite.connect(target) as db:
+> database.py:196:async def save_analysis(
+  database.py:197:    mavzu: str,
+  database.py:198:    daraja: str,
+  database.py:199:    tahlil_json: dict[str, Any] | str,
+  database.py:200:    konsepsiya_json: dict[str, Any] | str | Non
+e = None,
+  database.py:201:    user_id: int | None = None,
+> database.py:243:async def get_recent_analysis(
+  database.py:244:    mavzu: str,
+  database.py:245:    daraja: str,
+  database.py:246:    user_id: int | None = None,
+  database.py:247:    max_age_hours: int = 24,
+  database.py:248:    db_path: str | Path | None = None,
+> database.py:320:async def get_analysis_by_id(
+  database.py:321:    analysis_id: int,
+  database.py:322:    db_path: str | Path | None = None,
+  database.py:323:) -> dict[str, Any] | None:
+  database.py:324:    """ID bo'yicha saqlangan tahlil va konsepsi
+yani qaytaradi."""
+  database.py:325:    target = Path(db_path) if db_path else DB_P
+ATH
+> database.py:357:async def get_or_create_user(
+  database.py:358:    user_id: int,
+  database.py:359:    username: str | None = None,
+  database.py:360:    referrer_id: int | None = None,
+  database.py:361:    initial_balance: int | None = None,
+  database.py:362:    db_path: str | Path | None = None,
+> database.py:497:async def get_balance(
+  database.py:498:    user_id: int,
+  database.py:499:    db_path: str | Path | None = None,
+  database.py:500:) -> int:
+  database.py:501:    """Foydalanuvchining joriy kredit balansini
+ qaytaradi."""
+  database.py:502:    if is_admin(user_id):
+> database.py:515:async def change_balance(
+  database.py:516:    user_id: int,
+  database.py:517:    delta: int,
+  database.py:518:    tx_type: str = "adjustment",
+  database.py:519:    note: str = "",
+  database.py:520:    username: str | None = None,
+> database.py:618:async def check_can_generate(
+  database.py:619:    user_id: int,
+  database.py:620:    kind: str,
+  database.py:621:    db_path: str | Path | None = None,
+  database.py:622:) -> tuple[bool, str]:
+  database.py:623:    """Generatsiyadan oldin kunlik limit va kre
+dit yetarliligini tekshiradi."""
+> database.py:659:async def charge_credit_for_generation(
+  database.py:660:    user_id: int,
+  database.py:661:    kind: str,
+  database.py:662:    note: str = "",
+  database.py:663:    username: str | None = None,
+  database.py:664:    db_path: str | Path | None = None,
+> database.py:755:async def refund_credit_for_generation(
+  database.py:756:    user_id: int,
+  database.py:757:    kind: str,
+  database.py:758:    note: str = "",
+  database.py:759:    username: str | None = None,
+  database.py:760:    db_path: str | Path | None = None,
+> database.py:777:async def claim_daily_free_credit(
+  database.py:778:    user_id: int,
+  database.py:779:    username: str | None = None,
+  database.py:780:    db_path: str | Path | None = None,
+  database.py:781:) -> tuple[bool, int, int]:
+  database.py:782:    """24 soatda 1 marta DAILY_FREE_CREDIT bera
+di (UTC timestamp)."""
+> database.py:853:async def get_referral_stats(
+  database.py:854:    user_id: int,
+  database.py:855:    db_path: str | Path | None = None,
+  database.py:856:) -> dict[str, int]:
+  database.py:857:    """Foydalanuvchining taklif qilgan odamlari
+ soni va olgan referal kreditlarini qaytaradi."""
+  database.py:858:    target = Path(db_path) if db_path else DB_P
+ATH
+> database.py:881:async def add_file(
+  database.py:882:    user_id: int,
+  database.py:883:    kind: str,
+  database.py:884:    title: str,
+  database.py:885:    file_id: str,
+  database.py:886:    db_path: str | Path | None = None,
+> database.py:921:async def list_files(
+  database.py:922:    user_id: int,
+  database.py:923:    limit: int = 10,
+  database.py:924:    db_path: str | Path | None = None,
+  database.py:925:) -> list[dict[str, Any]]:
+  database.py:926:    """Foydalanuvchining oxirgi yaratilgan fayl
+larini qaytaradi."""
+> database.py:956:async def is_user_banned(
+  database.py:957:    user_id: int,
+  database.py:958:    db_path: str | Path | None = None,
+  database.py:959:) -> bool:
+  database.py:960:    """Foydalanuvchi bloklanganligini tekshirad
+i."""
+  database.py:961:    if is_admin(user_id):
+> database.py:973:async def set_user_banned(
+  database.py:974:    user_id: int,
+  database.py:975:    banned: bool,
+  database.py:976:    db_path: str | Path | None = None,
+  database.py:977:) -> bool:
+  database.py:978:    """Foydalanuvchini bloklaydi yoki blokdan c
+hiqaradi."""
+> database.py:995:async def set_user_blocked(
+  database.py:996:    user_id: int,
+  database.py:997:    blocked: bool = True,
+  database.py:998:    db_path: str | Path | None = None,
+  database.py:999:) -> None:
+  database.py:1000:    """Foydalanuvchi botni bloklaganligini (is
+_blocked) belgilaydi."""
+> database.py:1016:async def get_broadcast_targets(
+  database.py:1017:    db_path: str | Path | None = None,
+  database.py:1018:) -> list[int]:
+  database.py:1019:    """Broadcast yuboriladigan faol foydalanuv
+chilar ro'yxati."""
+  database.py:1020:    target = Path(db_path) if db_path else DB_
+PATH
+  database.py:1021:    async with aiosqlite.connect(target) as db
+:
+> database.py:1029:async def get_stats(
+  database.py:1030:    db_path: str | Path | None = None,
+  database.py:1031:) -> dict[str, Any]:
+  database.py:1032:    """Admin /stats buyrug'i uchun umumiy stat
+istikani yig'adi."""
+  database.py:1033:    target = Path(db_path) if db_path else DB_
+PATH
+  database.py:1034:    now_dt = datetime.now(timezone.utc)
+
+
+
+=== 4. GENERATOR FUNKSIYA IMZOLARI ===
+
+> ai\analyzer.py:51:def _normalize_daraja(daraja: str) -> str:
+  ai\analyzer.py:52:    """Kiruvchi darajani tekshiradi va normal
+lashtiradi."""
+  ai\analyzer.py:53:    cleaned = (daraja or "").strip().lower()
+  ai\analyzer.py:54:    if cleaned not in VALID_LEVELS:
+> ai\analyzer.py:61:def _build_system_prompt(daraja: str) -> str:
+  ai\analyzer.py:62:    """BASE_RULES ichidagi {daraja} ni almash
+tirib yakuniy system prompt yasaydi."""
+  ai\analyzer.py:63:    base_rendered = BASE_RULES.replace("{dara
+ja}", daraja)
+  ai\analyzer.py:64:    return f"{base_rendered}\n\n{ANALYSIS_SYS
+TEM_EXTRA}"
+> ai\analyzer.py:67:def _build_user_prompt(mavzu: str, daraja: st
+r, extra_hint: str = "") -> str:
+  ai\analyzer.py:68:    """User prompt shablonidagi {mavzu} va {d
+araja} ni .replace() orqali almashtiradi."""
+  ai\analyzer.py:69:    prompt = ANALYSIS_USER_TEMPLATE.replace("
+{mavzu}", mavzu.strip()).replace("{daraja}", daraja)
+  ai\analyzer.py:70:    if extra_hint:
+> ai\analyzer.py:75:def _extract_json_text(raw_text: str) -> str:
+  ai\analyzer.py:76:    """Javob matnidan markdown bloklarini oli
+b tashlab, toza JSON satrni ajratadi."""
+  ai\analyzer.py:77:    cleaned = (raw_text or "").strip()
+  ai\analyzer.py:78:    cleaned = re.sub(r"^```(?:json)?\s*", "",
+ cleaned, flags=re.IGNORECASE)
+> ai\analyzer.py:87:def _get_gemini_model_name() -> str:
+  ai\analyzer.py:88:    """Sozlamalardan Gemini model nomini olad
+i."""
+  ai\analyzer.py:89:    return (
+  ai\analyzer.py:90:        os.environ.get("AI_MODEL")
+> ai\analyzer.py:96:def _get_api_key() -> str:
+  ai\analyzer.py:97:    """GEMINI_API_KEY yoki GOOGLE_API_KEY qiy
+matini qaytaradi."""
+  ai\analyzer.py:98:    return (os.environ.get("GEMINI_API_KEY") 
+or os.environ.get("GOOGLE_API_KEY") or "").strip()
+  ai\analyzer.py:99:
+> ai\analyzer.py:101:def _call_genai_sdk_sync(system_prompt: str,
+ user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\analyzer.py:102:    """Yangi google-genai SDK orqali JSON ja
+vob oladi."""
+  ai\analyzer.py:103:    from google import genai
+  ai\analyzer.py:104:    from google.genai import types
+> ai\analyzer.py:119:def _call_legacy_sdk_sync(system_prompt: str
+, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\analyzer.py:120:    """Eski google-generativeai SDK zaxira c
+haqiruvi."""
+  ai\analyzer.py:121:    import google.generativeai as genai_lega
+cy
+  ai\analyzer.py:122:
+> ai\analyzer.py:136:async def _request_gemini_json(system_prompt
+: str, user_prompt: str) -> dict[str, Any]:
+  ai\analyzer.py:137:    """Gemini API ga async so'rov yuboradi v
+a JSON obyektga aylantiradi."""
+  ai\analyzer.py:138:    api_key = _get_api_key()
+  ai\analyzer.py:139:    if not api_key:
+> ai\analyzer.py:164:def _validate_analysis_payload(data: dict[st
+r, Any]) -> tuple[bool, str]:
+  ai\analyzer.py:165:    """
+  ai\analyzer.py:166:    Tahlil JSON tuzilmasini tekshiradi.
+  ai\analyzer.py:167:    Qaytaradi: (is_valid, reason_if_invalid)
+.
+> ai\analyzer.py:189:async def analyze_topic(
+  ai\analyzer.py:190:    mavzu: str,
+  ai\analyzer.py:191:    daraja: str = "bakalavr",
+  ai\analyzer.py:192:    user_id: int | None = None,
+> ai\concept.py:45:def _build_system_prompt(daraja: str) -> str:
+  ai\concept.py:46:    base_rendered = BASE_RULES.replace("{daraj
+a}", daraja)
+  ai\concept.py:47:    return f"{base_rendered}\n\n{CONCEPT_SYSTE
+M_EXTRA}"
+  ai\concept.py:48:
+> ai\concept.py:50:def _build_user_prompt(tahlil: dict[str, Any],
+ daraja: str, extra_hint: str = "") -> str:
+  ai\concept.py:51:    tahlil_str = json.dumps(tahlil, ensure_asc
+ii=False, indent=2)
+  ai\concept.py:52:    prompt = CONCEPT_USER_TEMPLATE.replace("{t
+ahlil_json}", tahlil_str).replace("{daraja}", daraja)
+  ai\concept.py:53:    if extra_hint:
+> ai\concept.py:58:def _extract_json_text(raw_text: str) -> str:
+  ai\concept.py:59:    cleaned = (raw_text or "").strip()
+  ai\concept.py:60:    cleaned = re.sub(r"^```(?:json)?\s*", "", 
+cleaned, flags=re.IGNORECASE)
+  ai\concept.py:61:    cleaned = re.sub(r"\s*```$", "", cleaned)
+> ai\concept.py:69:def _call_genai_sync(system_prompt: str, user_
+prompt: str, model_name: str, api_key: str) -> str:
+  ai\concept.py:70:    from google import genai
+  ai\concept.py:71:    from google.genai import types
+  ai\concept.py:72:
+> ai\concept.py:86:def _call_legacy_sync(system_prompt: str, user
+_prompt: str, model_name: str, api_key: str) -> str:
+  ai\concept.py:87:    import google.generativeai as genai_legacy
+  ai\concept.py:88:
+  ai\concept.py:89:    genai_legacy.configure(api_key=api_key)
+> ai\concept.py:102:async def _request_concept_json(system_prompt
+: str, user_prompt: str) -> dict[str, Any]:
+  ai\concept.py:103:    api_key = _get_api_key()
+  ai\concept.py:104:    if not api_key:
+  ai\concept.py:105:        raise ConceptBuildError("AI API kalit
+i topilmadi. .env faylida GEMINI_API_KEY ni kiriting.")
+> ai\concept.py:127:def _normalize_and_validate_concept(data: dic
+t[str, Any]) -> tuple[bool, str, dict[str, Any]]:
+  ai\concept.py:128:    missing_keys = [k for k in REQUIRED_CONCE
+PT_KEYS if k not in data]
+  ai\concept.py:129:    if missing_keys:
+  ai\concept.py:130:        return False, f"Majburiy kalitlar yet
+ishmayapti: {', '.join(missing_keys)}", data
+> ai\concept.py:182:async def build_concept(
+  ai\concept.py:183:    tahlil: dict[str, Any],
+  ai\concept.py:184:    daraja: str = "bakalavr",
+  ai\concept.py:185:    user_id: int | None = None,
+> ai\conceptor.py:36:def _build_concept_system_prompt(daraja: str
+) -> str:
+  ai\conceptor.py:37:    base_rendered = BASE_RULES.replace("{dar
+aja}", daraja)
+  ai\conceptor.py:38:    return f"{base_rendered}\n\n{CONCEPT_SYS
+TEM_EXTRA}"
+  ai\conceptor.py:39:
+> ai\conceptor.py:41:def _build_concept_user_prompt(
+  ai\conceptor.py:42:    vazifa: str,
+  ai\conceptor.py:43:    daraja: str,
+  ai\conceptor.py:44:    tahlil_json: dict[str, Any],
+> ai\conceptor.py:58:def _extract_json_text(raw_text: str) -> str
+:
+  ai\conceptor.py:59:    cleaned = (raw_text or "").strip()
+  ai\conceptor.py:60:    cleaned = re.sub(r"^```(?:json)?\s*", ""
+, cleaned, flags=re.IGNORECASE)
+  ai\conceptor.py:61:    cleaned = re.sub(r"\s*```$", "", cleaned
+)
+> ai\conceptor.py:69:def _call_genai_concept_sync(system_prompt: 
+str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\conceptor.py:70:    from google import genai
+  ai\conceptor.py:71:    from google.genai import types
+  ai\conceptor.py:72:
+> ai\conceptor.py:86:def _call_legacy_concept_sync(system_prompt:
+ str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\conceptor.py:87:    import google.generativeai as genai_lega
+cy
+  ai\conceptor.py:88:
+  ai\conceptor.py:89:    genai_legacy.configure(api_key=api_key)
+> ai\conceptor.py:102:async def _request_concept_json(system_prom
+pt: str, user_prompt: str) -> dict[str, Any]:
+  ai\conceptor.py:103:    api_key = _get_api_key()
+  ai\conceptor.py:104:    if not api_key:
+  ai\conceptor.py:105:        raise ConceptError("AI API kaliti t
+opilmadi. .env faylida GEMINI_API_KEY ni kiriting.")
+> ai\conceptor.py:127:def _validate_concept_payload(data: dict[st
+r, Any]) -> tuple[bool, str]:
+  ai\conceptor.py:128:    if data.get("mos_emas") is True:
+  ai\conceptor.py:129:        return False, str(data.get("sabab")
+ or "Vazifaga mos kelmadi.").strip()
+  ai\conceptor.py:130:
+> ai\conceptor.py:142:async def generate_concept(
+  ai\conceptor.py:143:    mavzu: str,
+  ai\conceptor.py:144:    vazifa: str = "taqdimot",
+  ai\conceptor.py:145:    daraja: str = "bakalavr",
+> ai\crossword_generator.py:28:def _extract_json_text(raw_text: s
+tr) -> str:
+  ai\crossword_generator.py:29:    cleaned = (raw_text or "").str
+ip()
+  ai\crossword_generator.py:30:    cleaned = re.sub(r"^```(?:json
+)?\s*", "", cleaned, flags=re.IGNORECASE)
+  ai\crossword_generator.py:31:    cleaned = re.sub(r"\s*```$", "
+", cleaned)
+> ai\crossword_generator.py:39:def _call_genai_sync(system_prompt
+: str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\crossword_generator.py:40:    from google import genai
+  ai\crossword_generator.py:41:    from google.genai import types
+  ai\crossword_generator.py:42:
+> ai\crossword_generator.py:56:def _call_legacy_sync(system_promp
+t: str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\crossword_generator.py:57:    import google.generativeai as 
+genai_legacy
+  ai\crossword_generator.py:58:
+  ai\crossword_generator.py:59:    genai_legacy.configure(api_key
+=api_key)
+> ai\crossword_generator.py:72:async def _request_crossword_json(
+system_prompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\crossword_generator.py:73:    api_key = _get_api_key()
+  ai\crossword_generator.py:74:    if not api_key:
+  ai\crossword_generator.py:75:        raise CrosswordGenerationE
+rror("GEMINI_API_KEY topilmadi.")
+> ai\crossword_generator.py:96:def _extract_terms_list(tahlil_jso
+n: dict[str, Any] | None) -> list[str]:
+  ai\crossword_generator.py:97:    if not isinstance(tahlil_json,
+ dict):
+  ai\crossword_generator.py:98:        return []
+  ai\crossword_generator.py:99:    raw_terms = tahlil_json.get("t
+erminlar")
+> ai\crossword_generator.py:113:def _sanitize_answer_word(raw_wor
+d: Any) -> str | None:
+  ai\crossword_generator.py:114:    s = str(raw_word or "").strip
+()
+  ai\crossword_generator.py:115:    if not s:
+  ai\crossword_generator.py:116:        return None
+> ai\crossword_generator.py:125:def _sanitize_clue(raw_clue: Any,
+ answer_word: str) -> str:
+  ai\crossword_generator.py:126:    clue = " ".join(str(raw_clue 
+or "").strip().split())
+  ai\crossword_generator.py:127:    if not clue:
+  ai\crossword_generator.py:128:        clue = "Mavzuga oid asosi
+y tushuncha"
+> ai\crossword_generator.py:136:async def generate_crossword_word
+s(
+  ai\crossword_generator.py:137:    mavzu: str,
+  ai\crossword_generator.py:138:    daraja: str = "bakalavr",
+  ai\crossword_generator.py:139:    tahlil_json: dict[str, Any] |
+ None = None,
+> ai\design_generator.py:30:def _extract_json_text(raw_text: str)
+ -> str:
+  ai\design_generator.py:31:    cleaned = (raw_text or "").strip(
+)
+  ai\design_generator.py:32:    cleaned = re.sub(r"^```(?:json)?\
+s*", "", cleaned, flags=re.IGNORECASE)
+  ai\design_generator.py:33:    cleaned = re.sub(r"\s*```$", "", 
+cleaned)
+> ai\design_generator.py:41:def _call_genai_design_sync(system_pr
+ompt: str, user_prompt: str, model_name: str, api_key: str) -> st
+r:
+  ai\design_generator.py:42:    from google import genai
+  ai\design_generator.py:43:    from google.genai import types
+  ai\design_generator.py:44:
+> ai\design_generator.py:58:def _call_legacy_design_sync(system_p
+rompt: str, user_prompt: str, model_name: str, api_key: str) -> s
+tr:
+  ai\design_generator.py:59:    import google.generativeai as gen
+ai_legacy
+  ai\design_generator.py:60:
+  ai\design_generator.py:61:    genai_legacy.configure(api_key=ap
+i_key)
+> ai\design_generator.py:74:def _validate_and_merge_design(candid
+ate: Any, fallback_preset: dict[str, Any]) -> dict[str, Any]:
+  ai\design_generator.py:75:    """
+  ai\design_generator.py:76:    Maxsus dizayn javobini tekshiradi
+:
+  ai\design_generator.py:77:    - HEX ranglar to'g'rimi
+> ai\design_generator.py:153:async def generate_custom_design(
+  ai\design_generator.py:154:    mavzu: str,
+  ai\design_generator.py:155:    mavzu_turi: str,
+  ai\design_generator.py:156:    istak: str = "",
+> ai\design_generator.py:198:async def resolve_presentation_desig
+n(
+  ai\design_generator.py:199:    mavzu_turi: str,
+  ai\design_generator.py:200:    design_mode: str = "avto",
+  ai\design_generator.py:201:    mavzu: str = "",
+> ai\doc_generator.py:42:def _get_client() -> genai.Client:
+  ai\doc_generator.py:43:    api_key = (os.environ.get("GEMINI_AP
+I_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+  ai\doc_generator.py:44:    if not api_key:
+  ai\doc_generator.py:45:        raise DocGenerationError(
+> ai\doc_generator.py:52:def _clean_json_text(raw: str) -> str:
+  ai\doc_generator.py:53:    text = (raw or "").strip()
+  ai\doc_generator.py:54:    text = re.sub(r"^```(?:json)?\s*", "
+", text, flags=re.IGNORECASE)
+  ai\doc_generator.py:55:    text = re.sub(r"\s*```$", "", text)
+> ai\doc_generator.py:59:async def _call_gemini_with_retry(
+  ai\doc_generator.py:60:    prompt: str,
+  ai\doc_generator.py:61:    response_schema: type[BaseModel],
+  ai\doc_generator.py:62:) -> dict[str, Any]:
+> ai\doc_generator.py:101:def _target_chapters_count(doc_type: st
+r, page_count: int) -> int:
+  ai\doc_generator.py:102:    doc_lower = doc_type.lower()
+  ai\doc_generator.py:103:    if "diplom" in doc_lower or "kurs" 
+in doc_lower:
+  ai\doc_generator.py:104:        return max(5, min(8, (page_coun
+t // 4) + 3))
+> ai\doc_generator.py:110:async def generate_document_data(
+  ai\doc_generator.py:111:    *,
+  ai\doc_generator.py:112:    doc_type: str,
+  ai\doc_generator.py:113:    topic: str,
+> ai\essay_generator.py:42:def _parse_target_words(hajm: str) -> 
+int:
+  ai\essay_generator.py:43:    raw = (hajm or "").strip().lower()
+  ai\essay_generator.py:44:    match = re.search(r"(\d{2,4})", ra
+w)
+  ai\essay_generator.py:45:    if match:
+> ai\essay_generator.py:56:def _normalize_tone(ohang: str) -> str
+:
+  ai\essay_generator.py:57:    raw = (ohang or "").strip().lower(
+)
+  ai\essay_generator.py:58:    if "rasm" in raw:
+  ai\essay_generator.py:59:        return "rasmiy"
+> ai\essay_generator.py:67:def _word_count(text: str) -> int:
+  ai\essay_generator.py:68:    return len((text or "").strip().sp
+lit())
+  ai\essay_generator.py:69:
+  ai\essay_generator.py:70:
+> ai\essay_generator.py:71:def _is_within_tolerance(words: int, t
+arget: int, tolerance: float = 0.15) -> bool:
+  ai\essay_generator.py:72:    low = int(target * (1.0 - toleranc
+e))
+  ai\essay_generator.py:73:    high = int(target * (1.0 + toleran
+ce))
+  ai\essay_generator.py:74:    return low <= words <= high
+> ai\essay_generator.py:77:def _strip_section_labels(text: str) -
+> str:
+  ai\essay_generator.py:78:    cleaned = text or ""
+  ai\essay_generator.py:79:    forbidden_labels = [
+  ai\essay_generator.py:80:        "Kirish:",
+> ai\essay_generator.py:94:def _extract_json_text(raw_text: str) 
+-> str:
+  ai\essay_generator.py:95:    cleaned = (raw_text or "").strip()
+  ai\essay_generator.py:96:    cleaned = re.sub(r"^```(?:json)?\s
+*", "", cleaned, flags=re.IGNORECASE)
+  ai\essay_generator.py:97:    cleaned = re.sub(r"\s*```$", "", c
+leaned)
+> ai\essay_generator.py:105:def _call_genai_sync(system_prompt: s
+tr, user_prompt: str, model_name: str, api_key: str, temp: float 
+= 0.55) -> str:
+  ai\essay_generator.py:106:    from google import genai
+  ai\essay_generator.py:107:    from google.genai import types
+  ai\essay_generator.py:108:
+> ai\essay_generator.py:122:def _call_legacy_sync(system_prompt: 
+str, user_prompt: str, model_name: str, api_key: str, temp: float
+ = 0.55) -> str:
+  ai\essay_generator.py:123:    import google.generativeai as gen
+ai_legacy
+  ai\essay_generator.py:124:
+  ai\essay_generator.py:125:    genai_legacy.configure(api_key=ap
+i_key)
+> ai\essay_generator.py:138:async def _request_essay_json(system_
+prompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\essay_generator.py:139:    api_key = _get_api_key()
+  ai\essay_generator.py:140:    if not api_key:
+  ai\essay_generator.py:141:        raise EssayGenerationError("G
+EMINI_API_KEY topilmadi.")
+> ai\essay_generator.py:162:def _assemble_full_text(data: dict[st
+r, Any], mavzu: str) -> str:
+  ai\essay_generator.py:163:    direct_full = _strip_section_labe
+ls(str(data.get("toliq_matn") or "").strip())
+  ai\essay_generator.py:164:    if direct_full:
+  ai\essay_generator.py:165:        return direct_full
+> ai\essay_generator.py:177:async def generate_essay(
+  ai\essay_generator.py:178:    mavzu: str,
+  ai\essay_generator.py:179:    daraja: str = "bakalavr",
+  ai\essay_generator.py:180:    hajm: str = "orta ~500",
+> ai\essay_generator.py:248:def split_telegram_message(text: str,
+ limit: int = 4096) -> list[str]:
+  ai\essay_generator.py:249:    """Matnni Telegram 4096 belgilik 
+chegarasidan oshmaydigan qismlarga bo'ladi."""
+  ai\essay_generator.py:250:    content = (text or "").strip()
+  ai\essay_generator.py:251:    if not content:
+> ai\essay_generator.py:277:def format_essay_main_message(essay: 
+dict[str, Any]) -> str:
+  ai\essay_generator.py:278:    """Foydalanuvchiga faqat sarlavha
+ va toliq_matn ni qaytaradi."""
+  ai\essay_generator.py:279:    title = str(essay.get("sarlavha")
+ or "Insho").strip()
+  ai\essay_generator.py:280:    body = str(essay.get("toliq_matn"
+) or "").strip()
+> ai\essay_generator.py:284:def format_essay_structure_message(es
+say: dict[str, Any]) -> str:
+  ai\essay_generator.py:285:    """'Tuzilmani ko'rish' tugmasi os
+tida ko'rinadigan qismlarni shakllantiradi."""
+  ai\essay_generator.py:286:    title = str(essay.get("sarlavha")
+ or "Insho").strip()
+  ai\essay_generator.py:287:    parts = essay.get("qismlar") if i
+sinstance(essay.get("qismlar"), dict) else {}
+> ai\essay_generator.py:296:def build_essay_structure_keyboard(se
+ssion_id: str = "default") -> InlineKeyboardMarkup:
+  ai\essay_generator.py:297:    """Insho ostida 'Tuzilmani ko'ris
+h' tugmasini qaytaradi."""
+  ai\essay_generator.py:298:    safe_sid = re.sub(r"[^A-Za-z0-9_-
+]", "", str(session_id or "default"))[:32] or "default"
+  ai\essay_generator.py:299:    return InlineKeyboardMarkup(
+> ai\essay_generator.py:306:def build_essay_docx(essay: dict[str,
+ Any], output_path: str | Path = "insho.docx") -> str:
+  ai\essay_generator.py:307:    """Inshoni .docx formatda faylga 
+saqlaydi."""
+  ai\essay_generator.py:308:    doc = Document()
+  ai\essay_generator.py:309:    for section in doc.sections:
+> ai\image_prompt_generator.py:40:def _normalize_ratio(nisbat: st
+r) -> str:
+  ai\image_prompt_generator.py:41:    raw = (nisbat or "").strip(
+)
+  ai\image_prompt_generator.py:42:    return raw if raw in ("16:9
+", "1:1", "9:16") else "16:9"
+  ai\image_prompt_generator.py:43:
+> ai\image_prompt_generator.py:45:def _extract_json_text(raw_text
+: str) -> str:
+  ai\image_prompt_generator.py:46:    cleaned = (raw_text or "").
+strip()
+  ai\image_prompt_generator.py:47:    cleaned = re.sub(r"^```(?:j
+son)?\s*", "", cleaned, flags=re.IGNORECASE)
+  ai\image_prompt_generator.py:48:    cleaned = re.sub(r"\s*```$"
+, "", cleaned)
+> ai\image_prompt_generator.py:56:def _call_genai_sync(system_pro
+mpt: str, user_prompt: str, model_name: str, api_key: str) -> str
+:
+  ai\image_prompt_generator.py:57:    from google import genai
+  ai\image_prompt_generator.py:58:    from google.genai import ty
+pes
+  ai\image_prompt_generator.py:59:
+> ai\image_prompt_generator.py:73:def _call_legacy_sync(system_pr
+ompt: str, user_prompt: str, model_name: str, api_key: str) -> st
+r:
+  ai\image_prompt_generator.py:74:    import google.generativeai 
+as genai_legacy
+  ai\image_prompt_generator.py:75:
+  ai\image_prompt_generator.py:76:    genai_legacy.configure(api_
+key=api_key)
+> ai\image_prompt_generator.py:89:async def _request_json(system_
+prompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\image_prompt_generator.py:90:    api_key = _get_api_key()
+  ai\image_prompt_generator.py:91:    if not api_key:
+  ai\image_prompt_generator.py:92:        raise ImagePromptGenera
+tionError("GEMINI_API_KEY topilmadi.")
+> ai\image_prompt_generator.py:113:def _ensure_no_text_suffix(pro
+mpt_en: str) -> str:
+  ai\image_prompt_generator.py:114:    base = " ".join((prompt_en
+ or "").strip().split())
+  ai\image_prompt_generator.py:115:    if not base:
+  ai\image_prompt_generator.py:116:        return "photorealistic
+ scene, cinematic lighting, high detail, depth of field, clean co
+mposition, no text, no watermark"
+> ai\image_prompt_generator.py:123:async def generate_image_promp
+ts(
+  ai\image_prompt_generator.py:124:    rejim: str | int = 1,
+  ai\image_prompt_generator.py:125:    tavsif: str = "",
+  ai\image_prompt_generator.py:126:    mavzu: str = "",
+> ai\image_provider.py:28:def _normalize_aspect(aspect: str) -> s
+tr:
+  ai\image_provider.py:29:    raw = (aspect or "").strip()
+  ai\image_provider.py:30:    return raw if raw in ALLOWED_ASPECT
+S else "16:9"
+  ai\image_provider.py:31:
+> ai\image_provider.py:33:def _get_image_model_name() -> str:
+  ai\image_provider.py:34:    return (
+  ai\image_provider.py:35:        os.environ.get("GEMINI_IMAGE_MO
+DEL")
+  ai\image_provider.py:36:        or os.environ.get("IMAGEN_MODEL
+")
+> ai\image_provider.py:41:def _extract_bytes_from_google_response
+(response: Any) -> bytes:
+  ai\image_provider.py:42:    # 1. Imagen generate_images javobi:
+ generated_images[].image.image_bytes
+  ai\image_provider.py:43:    gen_images = getattr(response, "gen
+erated_images", None)
+  ai\image_provider.py:44:    if isinstance(gen_images, list) and
+ gen_images:
+> ai\image_provider.py:77:def _generate_google_image_sync(prompt:
+ str, negative: str, aspect: str) -> bytes:
+  ai\image_provider.py:78:    api_key = _get_api_key()
+  ai\image_provider.py:79:    if not api_key:
+  ai\image_provider.py:80:        raise ImageProviderError("GEMIN
+I_API_KEY topilmadi.")
+> ai\image_provider.py:132:async def generate_image(prompt: str, 
+negative: str = "", aspect: str = "16:9") -> bytes:
+  ai\image_provider.py:133:    """
+  ai\image_provider.py:134:    Berilgan inglizcha prompt, negativ
+e prompt va nisbat ('16:9' | '1:1' | '9:16')
+  ai\image_provider.py:135:    asosida rasm baytlarini (PNG/JPEG 
+bytes) qaytaradi.
+> ai\infographic_generator.py:46:def _limit_words(text: str, max_
+words: int) -> str:
+  ai\infographic_generator.py:47:    words = " ".join((text or ""
+).strip().split()).split()
+  ai\infographic_generator.py:48:    if len(words) <= max_words:
+  ai\infographic_generator.py:49:        return " ".join(words)
+> ai\infographic_generator.py:53:def _extract_json_text(raw_text:
+ str) -> str:
+  ai\infographic_generator.py:54:    cleaned = (raw_text or "").s
+trip()
+  ai\infographic_generator.py:55:    cleaned = re.sub(r"^```(?:js
+on)?\s*", "", cleaned, flags=re.IGNORECASE)
+  ai\infographic_generator.py:56:    cleaned = re.sub(r"\s*```$",
+ "", cleaned)
+> ai\infographic_generator.py:64:def _call_genai_sync(system_prom
+pt: str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\infographic_generator.py:65:    from google import genai
+  ai\infographic_generator.py:66:    from google.genai import typ
+es
+  ai\infographic_generator.py:67:
+> ai\infographic_generator.py:81:def _call_legacy_sync(system_pro
+mpt: str, user_prompt: str, model_name: str, api_key: str) -> str
+:
+  ai\infographic_generator.py:82:    import google.generativeai a
+s genai_legacy
+  ai\infographic_generator.py:83:
+  ai\infographic_generator.py:84:    genai_legacy.configure(api_k
+ey=api_key)
+> ai\infographic_generator.py:97:async def _request_infographic_j
+son(system_prompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\infographic_generator.py:98:    api_key = _get_api_key()
+  ai\infographic_generator.py:99:    if not api_key:
+  ai\infographic_generator.py:100:        raise InfographicGenera
+tionError("GEMINI_API_KEY topilmadi.")
+> ai\infographic_generator.py:121:def _parse_numeric_value(raw_va
+l: Any) -> float | None:
+  ai\infographic_generator.py:122:    if isinstance(raw_val, (int
+, float)) and not isinstance(raw_val, bool):
+  ai\infographic_generator.py:123:        return float(raw_val)
+  ai\infographic_generator.py:124:    if isinstance(raw_val, str)
+:
+> ai\infographic_generator.py:134:def _normalize_chart_data(raw_c
+hart_data: Any, chart_type: str) -> tuple[str, list[dict[str, Any
+]]]:
+  ai\infographic_generator.py:135:    if not isinstance(raw_chart
+_data, list):
+  ai\infographic_generator.py:136:        return ("karta" if char
+t_type == "karta" else "yoq"), []
+  ai\infographic_generator.py:137:
+> ai\infographic_generator.py:154:def _normalize_block(
+  ai\infographic_generator.py:155:    raw_block: dict[str, Any],
+  ai\infographic_generator.py:156:    expected_type: str,
+  ai\infographic_generator.py:157:    default_title: str,
+> ai\infographic_generator.py:199:async def generate_infographic_
+content(
+  ai\infographic_generator.py:200:    mavzu: str,
+  ai\infographic_generator.py:201:    tahlil_json: dict[str, Any]
+ | None = None,
+  ai\infographic_generator.py:202:    konsepsiya_json: dict[str, 
+Any] | None = None,
+> ai\outline_generator.py:64:def _extract_json_text(raw_text: str
+) -> str:
+  ai\outline_generator.py:65:    cleaned = (raw_text or "").strip
+()
+  ai\outline_generator.py:66:    cleaned = re.sub(r"^```(?:json)?
+\s*", "", cleaned, flags=re.IGNORECASE)
+  ai\outline_generator.py:67:    cleaned = re.sub(r"\s*```$", "",
+ cleaned)
+> ai\outline_generator.py:75:def _call_genai_sync(system_prompt: 
+str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\outline_generator.py:76:    from google import genai
+  ai\outline_generator.py:77:    from google.genai import types
+  ai\outline_generator.py:78:
+> ai\outline_generator.py:92:def _call_legacy_sync(system_prompt:
+ str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\outline_generator.py:93:    import google.generativeai as ge
+nai_legacy
+  ai\outline_generator.py:94:
+  ai\outline_generator.py:95:    genai_legacy.configure(api_key=a
+pi_key)
+> ai\outline_generator.py:108:async def _request_outline_json(sys
+tem_prompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\outline_generator.py:109:    api_key = _get_api_key()
+  ai\outline_generator.py:110:    if not api_key:
+  ai\outline_generator.py:111:        raise OutlineGenerationErro
+r("GEMINI_API_KEY topilmadi.")
+> ai\outline_generator.py:132:def _normalize_intro_elements(raw_i
+ntro: Any, work_type: str, mavzu: str, konsepsiya: dict[str, Any]
+) -> dict[str, Any]:
+  ai\outline_generator.py:133:    src = raw_intro if isinstance(r
+aw_intro, dict) else {}
+  ai\outline_generator.py:134:    zanjir = konsepsiya.get("zanjir
+") if isinstance(konsepsiya.get("zanjir"), dict) else {}
+  ai\outline_generator.py:135:
+> ai\outline_generator.py:178:def _find_matching_chapter_item(mun
+darija_list: list[Any], idx: int, prefix_char: str) -> dict[str, 
+Any]:
+  ai\outline_generator.py:179:    for item in mundarija_list:
+  ai\outline_generator.py:180:        if isinstance(item, dict):
+  ai\outline_generator.py:181:            b_title = str(item.get(
+"bolim") or "").strip().lower()
+> ai\outline_generator.py:196:def _normalize_chapter_paragraphs(r
+aw_paras: Any, ch_num: int, defaults: list[tuple[str, str]]) -> l
+ist[dict[str, str]]:
+  ai\outline_generator.py:197:    items = [p for p in raw_paras i
+f isinstance(p, dict)] if isinstance(raw_paras, list) else []
+  ai\outline_generator.py:198:    result: list[dict[str, str]] = 
+[]
+  ai\outline_generator.py:199:    for p_idx in range(3):
+> ai\outline_generator.py:218:def _normalize_outline_payload(
+  ai\outline_generator.py:219:    raw: dict[str, Any],
+  ai\outline_generator.py:220:    mavzu: str,
+  ai\outline_generator.py:221:    daraja: str,
+> ai\outline_generator.py:301:async def generate_outline(
+  ai\outline_generator.py:302:    mavzu: str,
+  ai\outline_generator.py:303:    daraja: str = "bakalavr",
+  ai\outline_generator.py:304:    tur: str = "kurs",
+> ai\outline_generator.py:360:def format_outline_telegram_preview
+(outline: dict[str, Any]) -> str:
+  ai\outline_generator.py:361:    """Botda ko'rinadigan qisqa va 
+tartibli ish rejasi matnini qaytaradi."""
+  ai\outline_generator.py:362:    work_label = "Diplom ishi" if o
+utline.get("tur") == "diplom" else "Kurs ishi"
+  ai\outline_generator.py:363:    lines: list[str] = [
+> ai\outline_generator.py:390:def build_outline_keyboard(session_
+id: str = "default") -> InlineKeyboardMarkup:
+  ai\outline_generator.py:391:    """Mundarija ostidagi ikki asos
+iy tugmani qaytaradi."""
+  ai\outline_generator.py:392:    safe_sid = re.sub(r"[^A-Za-z0-9
+_-]", "", str(session_id or "default"))[:32] or "default"
+  ai\outline_generator.py:393:    return InlineKeyboardMarkup(
+> ai\outline_generator.py:403:def build_outline_docx(
+  ai\outline_generator.py:404:    outline: dict[str, Any],
+  ai\outline_generator.py:405:    output_path: str | Path = "ish_
+rejasi.docx",
+  ai\outline_generator.py:406:    muallif: str = "",
+> ai\quiz_generator.py:28:def _clean_text(val: Any) -> str:
+  ai\quiz_generator.py:29:    s = "" if val is None else str(val)
+  ai\quiz_generator.py:30:    s = re.sub(r"[\x00-\x08\x0B\x0C\x0E
+-\x1F\x7F]", "", s)
+  ai\quiz_generator.py:31:    return re.sub(r"\s+", " ", s).strip
+()
+> ai\quiz_generator.py:34:def _truncate(text: str, max_len: int) 
+-> str:
+  ai\quiz_generator.py:35:    text = _clean_text(text)
+  ai\quiz_generator.py:36:    if len(text) <= max_len:
+  ai\quiz_generator.py:37:        return text
+> ai\quiz_generator.py:41:def _extract_json_array(raw: str) -> li
+st[dict[str, Any]]:
+  ai\quiz_generator.py:42:    cleaned = raw.strip()
+  ai\quiz_generator.py:43:    cleaned = re.sub(r"^```(?:json)?\s*
+", "", cleaned, flags=re.IGNORECASE)
+  ai\quiz_generator.py:44:    cleaned = re.sub(r"\s*```$", "", cl
+eaned)
+> ai\quiz_generator.py:58:def _normalize_item(raw_item: dict[str,
+ Any], default_diff: str) -> dict[str, Any] | None:
+  ai\quiz_generator.py:59:    savol = _clean_text(raw_item.get("s
+avol") or raw_item.get("question"))
+  ai\quiz_generator.py:60:    if len(savol) < 8:
+  ai\quiz_generator.py:61:        return None
+> ai\quiz_generator.py:106:def shuffle_quiz_options(items: list[d
+ict[str, Any]], seed: int | None = None) -> list[dict[str, Any]]:
+  ai\quiz_generator.py:107:    rng = random.Random(seed)
+  ai\quiz_generator.py:108:    out: list[dict[str, Any]] = []
+  ai\quiz_generator.py:109:    for item in items:
+> ai\quiz_generator.py:121:async def _generate_batch(
+  ai\quiz_generator.py:122:    client: genai.Client,
+  ai\quiz_generator.py:123:    topic: str,
+  ai\quiz_generator.py:124:    level: str,
+> ai\quiz_generator.py:174:async def generate_quiz(
+  ai\quiz_generator.py:175:    mavzu: str,
+  ai\quiz_generator.py:176:    daraja: str = "bakalavr",
+  ai\quiz_generator.py:177:    count: int = 20,
+> ai\quiz_generator.py:241:def build_quiz_docx(quiz_data: dict[st
+r, Any], output_path: str | Path = "test_savollari.docx") -> str:
+  ai\quiz_generator.py:242:    out_path = Path(output_path)
+  ai\quiz_generator.py:243:    out_path.parent.mkdir(parents=True
+, exist_ok=True)
+  ai\quiz_generator.py:244:
+> ai\referat_generator.py:77:def _extract_json_text(raw_text: str
+) -> str:
+  ai\referat_generator.py:78:    cleaned = (raw_text or "").strip
+()
+  ai\referat_generator.py:79:    cleaned = re.sub(r"^```(?:json)?
+\s*", "", cleaned, flags=re.IGNORECASE)
+  ai\referat_generator.py:80:    cleaned = re.sub(r"\s*```$", "",
+ cleaned)
+> ai\referat_generator.py:88:def _call_genai_sync(system_prompt: 
+str, user_prompt: str, model_name: str, api_key: str, temp: float
+ = 0.4) -> str:
+  ai\referat_generator.py:89:    from google import genai
+  ai\referat_generator.py:90:    from google.genai import types
+  ai\referat_generator.py:91:
+> ai\referat_generator.py:105:def _call_legacy_sync(system_prompt
+: str, user_prompt: str, model_name: str, api_key: str, temp: flo
+at = 0.4) -> str:
+  ai\referat_generator.py:106:    import google.generativeai as g
+enai_legacy
+  ai\referat_generator.py:107:
+  ai\referat_generator.py:108:    genai_legacy.configure(api_key=
+api_key)
+> ai\referat_generator.py:121:async def _request_json(system_prom
+pt: str, user_prompt: str, temperature: float = 0.4) -> dict[str,
+ Any]:
+  ai\referat_generator.py:122:    api_key = _get_api_key()
+  ai\referat_generator.py:123:    if not api_key:
+  ai\referat_generator.py:124:        raise ReferatGenerationErro
+r("GEMINI_API_KEY topilmadi.")
+> ai\referat_generator.py:145:def _validate_hajm_bet(hajm_bet: in
+t) -> int:
+  ai\referat_generator.py:146:    try:
+  ai\referat_generator.py:147:        val = int(hajm_bet)
+  ai\referat_generator.py:148:    except (TypeError, ValueError) 
+as exc:
+> ai\referat_generator.py:155:def _target_words_for_sections(hajm
+_bet: int) -> dict[str, int]:
+  ai\referat_generator.py:156:    total_words = hajm_bet * WORDS_
+PER_PAGE
+  ai\referat_generator.py:157:    return {code: max(120, round(to
+tal_words * share)) for code, share in SECTION_SHARES.items()}
+  ai\referat_generator.py:158:
+> ai\referat_generator.py:160:async def build_referat_plan(
+  ai\referat_generator.py:161:    mavzu: str,
+  ai\referat_generator.py:162:    daraja: str,
+  ai\referat_generator.py:163:    hajm_bet: int,
+> ai\referat_generator.py:229:async def generate_referat_section(
+  ai\referat_generator.py:230:    mavzu: str,
+  ai\referat_generator.py:231:    daraja: str,
+  ai\referat_generator.py:232:    section_plan: dict[str, Any],
+> ai\referat_generator.py:284:async def generate_referat_referenc
+es(mavzu: str, daraja: str) -> list[dict[str, Any]]:
+  ai\referat_generator.py:285:    """(C) Mavzu bo'yicha 8-12 ta a
+dabiyot ro'yxatini qaytaradi."""
+  ai\referat_generator.py:286:    level = _normalize_daraja(daraj
+a)
+  ai\referat_generator.py:287:    system_prompt = f"{BASE_RULES.r
+eplace('{daraja}', level)}\n\n{REFERAT_REFERENCES_SYSTEM_EXTRA}"
+> ai\referat_generator.py:320:async def generate_referat(
+  ai\referat_generator.py:321:    mavzu: str,
+  ai\referat_generator.py:322:    muallif: str,
+  ai\referat_generator.py:323:    muassasa: str,
+> ai\text_generator.py:34:def _build_text_system_prompt(daraja: s
+tr) -> str:
+  ai\text_generator.py:35:    base_rendered = BASE_RULES.replace(
+"{daraja}", daraja)
+  ai\text_generator.py:36:    return f"{base_rendered}\n\n{TEXT_G
+EN_SYSTEM_EXTRA}"
+  ai\text_generator.py:37:
+> ai\text_generator.py:39:def _build_text_user_prompt(
+  ai\text_generator.py:40:    daraja: str,
+  ai\text_generator.py:41:    konsepsiya_json: dict[str, Any],
+  ai\text_generator.py:42:    tahlil_json: dict[str, Any],
+> ai\text_generator.py:57:def _extract_json_text(raw_text: str) -
+> str:
+  ai\text_generator.py:58:    cleaned = (raw_text or "").strip()
+  ai\text_generator.py:59:    cleaned = re.sub(r"^```(?:json)?\s*
+", "", cleaned, flags=re.IGNORECASE)
+  ai\text_generator.py:60:    cleaned = re.sub(r"\s*```$", "", cl
+eaned)
+> ai\text_generator.py:68:def _call_genai_text_sync(system_prompt
+: str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\text_generator.py:69:    from google import genai
+  ai\text_generator.py:70:    from google.genai import types
+  ai\text_generator.py:71:
+> ai\text_generator.py:85:def _call_legacy_text_sync(system_promp
+t: str, user_prompt: str, model_name: str, api_key: str) -> str:
+  ai\text_generator.py:86:    import google.generativeai as genai
+_legacy
+  ai\text_generator.py:87:
+  ai\text_generator.py:88:    genai_legacy.configure(api_key=api_
+key)
+> ai\text_generator.py:101:async def _request_text_json(system_pr
+ompt: str, user_prompt: str) -> dict[str, Any]:
+  ai\text_generator.py:102:    api_key = _get_api_key()
+  ai\text_generator.py:103:    if not api_key:
+  ai\text_generator.py:104:        raise TextGenerationError("AI 
+API kaliti topilmadi. .env faylida GEMINI_API_KEY ni kiriting.")
+> ai\text_generator.py:126:def _validate_text_payload(data: dict[
+str, Any]) -> tuple[bool, str]:
+  ai\text_generator.py:127:    missing = [k for k in REQUIRED_TEX
+T_KEYS if k not in data]
+  ai\text_generator.py:128:    if missing:
+  ai\text_generator.py:129:        return False, f"Yetishmayotgan
+ kalitlar: {', '.join(missing)}"
+> ai\text_generator.py:138:async def generate_presentation_text(
+  ai\text_generator.py:139:    mavzu: str,
+  ai\text_generator.py:140:    daraja: str = "bakalavr",
+  ai\text_generator.py:141:    vazifa: str = "taqdimot",
+> ai\text_generator.py:261:def _limit_words(text: str, max_words:
+ int) -> str:
+  ai\text_generator.py:262:    words = (text or "").strip().split
+()
+  ai\text_generator.py:263:    if len(words) <= max_words:
+  ai\text_generator.py:264:        return " ".join(words)
+> ai\text_generator.py:268:def _build_slides_system_prompt(daraja
+: str) -> str:
+  ai\text_generator.py:269:    base_rendered = BASE_RULES.replace
+("{daraja}", daraja)
+  ai\text_generator.py:270:    return f"{base_rendered}\n\n{SLIDE
+S_SYSTEM_EXTRA}"
+  ai\text_generator.py:271:
+> ai\text_generator.py:273:def _build_slides_user_prompt(
+  ai\text_generator.py:274:    mavzu: str,
+  ai\text_generator.py:275:    muallif: str,
+  ai\text_generator.py:276:    muassasa: str,
+> ai\text_generator.py:304:def _normalize_single_slide(
+  ai\text_generator.py:305:    raw: dict[str, Any],
+  ai\text_generator.py:306:    index: int,
+  ai\text_generator.py:307:    total: int,
+> ai\text_generator.py:398:def _balance_slides_count(raw_slides: 
+list[Any], target_count: int) -> list[dict[str, Any]]:
+  ai\text_generator.py:399:    valid_raw = [item for item in raw_
+slides if isinstance(item, dict)]
+  ai\text_generator.py:400:    if not valid_raw:
+  ai\text_generator.py:401:        valid_raw = [{"tur": "kontent"
+, "sarlavha": "Asosiy mazmun", "tezislar": ["Asosiy tezis"]}]
+> ai\text_generator.py:428:async def generate_slides(
+  ai\text_generator.py:429:    mavzu: str,
+  ai\text_generator.py:430:    muallif: str,
+  ai\text_generator.py:431:    muassasa: str,
+> ai\text_generator.py:584:def _limit_words(text: str, max_words:
+ int) -> str:
+  ai\text_generator.py:585:    words = (text or "").strip().split
+()
+  ai\text_generator.py:586:    if len(words) <= max_words:
+  ai\text_generator.py:587:        return " ".join(words)
+> ai\text_generator.py:591:def _build_slides_system_prompt(daraja
+: str) -> str:
+  ai\text_generator.py:592:    base_rendered = BASE_RULES.replace
+("{daraja}", daraja)
+  ai\text_generator.py:593:    return f"{base_rendered}\n\n{SLIDE
+S_SYSTEM_EXTRA}"
+  ai\text_generator.py:594:
+> ai\text_generator.py:596:def _build_slides_user_prompt(
+  ai\text_generator.py:597:    mavzu: str,
+  ai\text_generator.py:598:    muallif: str,
+  ai\text_generator.py:599:    muassasa: str,
+> ai\text_generator.py:627:def _normalize_single_slide(
+  ai\text_generator.py:628:    raw: dict[str, Any],
+  ai\text_generator.py:629:    index: int,
+  ai\text_generator.py:630:    total: int,
+> ai\text_generator.py:721:def _balance_slides_count(raw_slides: 
+list[Any], target_count: int) -> list[dict[str, Any]]:
+  ai\text_generator.py:722:    valid_raw = [item for item in raw_
+slides if isinstance(item, dict)]
+  ai\text_generator.py:723:    if not valid_raw:
+  ai\text_generator.py:724:        valid_raw = [{"tur": "kontent"
+, "sarlavha": "Asosiy mazmun", "tezislar": ["Asosiy tezis"]}]
+> ai\text_generator.py:751:async def generate_slides(
+  ai\text_generator.py:752:    mavzu: str,
+  ai\text_generator.py:753:    muallif: str,
+  ai\text_generator.py:754:    muassasa: str,
+> ai\text_generator.py:876:def _fallback_slides(mavzu: str, slayd
+_soni: int) -> list[dict]:
+  ai\text_generator.py:877:    count = max(3, min(int(slayd_soni 
+or 7), 20))
+  ai\text_generator.py:878:    topic = (mavzu or "Taqdimot").stri
+p()
+  ai\text_generator.py:879:    sections = [
+> presentation\animated_outro.py:68:def _style_kb() -> InlineKeyb
+oardMarkup:
+  presentation\animated_outro.py:69:    rows = [
+  presentation\animated_outro.py:70:        [
+  presentation\animated_outro.py:71:            InlineKeyboardBut
+ton(text="🌌 Cyber Neon", callback_data="animoutro:style:neon_pul
+se"),
+> presentation\animated_outro.py:82:def _load_fonts():
+  presentation\animated_outro.py:83:    for path in (
+  presentation\animated_outro.py:84:        "C:/Windows/Fonts/seg
+oeui.ttf",
+  presentation\animated_outro.py:85:        "C:/Windows/Fonts/ari
+al.ttf",
+> presentation\animated_outro.py:101:def _parse_bullets(raw: str,
+ topic: str) -> list[str]:
+  presentation\animated_outro.py:102:    text = (raw or "").strip
+()
+  presentation\animated_outro.py:103:    if text.lower() in ("-",
+ ".", "avto", "auto", "yoq", "yo'q"):
+  presentation\animated_outro.py:104:        return [
+> presentation\animated_outro.py:117:def _render_frame(
+  presentation\animated_outro.py:118:    topic: str,
+  presentation\animated_outro.py:119:    bullets: list[str],
+  presentation\animated_outro.py:120:    style_key: str,
+> presentation\animated_outro.py:222:def build_animated_outro_ass
+ets(
+  presentation\animated_outro.py:223:    topic: str,
+  presentation\animated_outro.py:224:    bullets: list[str],
+  presentation\animated_outro.py:225:    style_key: str,
+> presentation\animated_outro.py:287:async def start_anim_outro(m
+essage: Message, state: FSMContext):
+  presentation\animated_outro.py:288:    await state.clear()
+  presentation\animated_outro.py:289:    await state.set_state(An
+imOutroStates.waiting_topic)
+  presentation\animated_outro.py:290:    await message.answer(
+> presentation\animated_outro.py:298:async def anim_outro_topic(m
+essage: Message, state: FSMContext):
+  presentation\animated_outro.py:299:    topic = (message.text or
+ "").strip()
+  presentation\animated_outro.py:300:    if topic.startswith("/")
+ or topic == "🎬 Animatsiyali yakun":
+  presentation\animated_outro.py:301:        return
+> presentation\animated_outro.py:312:async def anim_outro_points(
+message: Message, state: FSMContext):
+  presentation\animated_outro.py:313:    data = await state.get_d
+ata()
+  presentation\animated_outro.py:314:    topic = data.get("topic"
+, "Taqdimot")
+  presentation\animated_outro.py:315:    bullets = _parse_bullets
+(message.text or "", topic)
+> presentation\animated_outro.py:326:async def anim_outro_generat
+e(call: CallbackQuery, state: FSMContext):
+  presentation\animated_outro.py:327:    await call.answer()
+  presentation\animated_outro.py:328:    style_key = call.data.sp
+lit(":")[-1]
+  presentation\animated_outro.py:329:    data = await state.get_d
+ata()
+> presentation\pptx_3d.py:95:def _load_font(size: int, bold: bool
+ = False):
+  presentation\pptx_3d.py:96:    candidates = (
+  presentation\pptx_3d.py:97:        ["C:/Windows/Fonts/arialbd.t
+tf", "C:/Windows/Fonts/calibrib.ttf", "arialbd.ttf"]
+  presentation\pptx_3d.py:98:        if bold
+> presentation\pptx_3d.py:109:def _normalize_slides(slides_data: 
+Any) -> list[dict[str, Any]]:
+  presentation\pptx_3d.py:110:    if isinstance(slides_data, dict
+):
+  presentation\pptx_3d.py:111:        for key in ("slides", "item
+s", "data", "slaydlar"):
+  presentation\pptx_3d.py:112:            if isinstance(slides_da
+ta.get(key), list):
+> presentation\pptx_3d.py:147:def _draw_3d_box(draw: ImageDraw.Dr
+aw, x: int, y: int, w_b: int, h_b: int, dx: int, dy: int, col_fro
+nt, col_side, col_top):
+  presentation\pptx_3d.py:148:    # Soya
+  presentation\pptx_3d.py:149:    draw.polygon(
+  presentation\pptx_3d.py:150:        [(x + 12, y + h_b + 12), (x
+ + w_b + dx + 12, y + h_b - dy + 12), (x + w_b + dx + 12, y + h_b
+ + 12), (x + 12, y + h_b + dy + 12)],
+> presentation\pptx_3d.py:167:def _render_3d_slide_visual(style_k
+ey: str, title: str, bullets: list[str], idx: int) -> bytes:
+  presentation\pptx_3d.py:168:    w, h = 860, 560
+  presentation\pptx_3d.py:169:    palettes = {
+  presentation\pptx_3d.py:170:        "iso_neon": {
+> presentation\pptx_3d.py:345:def build_3d_pptx(slides_data: Any,
+ output_path: str, style_key: str = "iso_neon") -> str:
+  presentation\pptx_3d.py:346:    style_meta = {
+  presentation\pptx_3d.py:347:        "iso_neon": ("Izometrik Neo
+n 3D", RGBColor(10, 14, 34), RGBColor(20, 28, 64), RGBColor(56, 1
+89, 248), RGBColor(168, 85, 247)),
+  presentation\pptx_3d.py:348:        "space_3d": ("Kosmik Chuqur
+lik 3D", RGBColor(7, 15, 36), RGBColor(15, 30, 66), RGBColor(96, 
+165, 250), RGBColor(250, 204, 21)),
+> presentation\pptx_generator.py:95:def _load_font(size: int, bol
+d: bool = False):
+  presentation\pptx_generator.py:96:    candidates = (
+  presentation\pptx_generator.py:97:        ["C:/Windows/Fonts/ar
+ialbd.ttf", "C:/Windows/Fonts/calibrib.ttf", "arialbd.ttf"]
+  presentation\pptx_generator.py:98:        if bold
+> presentation\pptx_generator.py:109:def _render_fast_visual(
+  presentation\pptx_generator.py:110:    design_key: str,
+  presentation\pptx_generator.py:111:    title: str,
+  presentation\pptx_generator.py:112:    bullets: list[str],
+> presentation\pptx_generator.py:187:def _normalize_slides(slides
+_data: Any) -> list[dict[str, Any]]:
+  presentation\pptx_generator.py:188:    if isinstance(slides_dat
+a, dict):
+  presentation\pptx_generator.py:189:        for key in ("slides"
+, "items", "data"):
+  presentation\pptx_generator.py:190:            if isinstance(sl
+ides_data.get(key), list):
+> presentation\pptx_generator.py:219:def build_pptx(
+  presentation\pptx_generator.py:220:    slides_data: Any,
+  presentation\pptx_generator.py:221:    output_path: str,
+  presentation\pptx_generator.py:222:    design_key: str | None =
+ None,
+> presentation\pptx_generator.py:325:def _get_3d_palette(style_ke
+y: str) -> dict:
+  presentation\pptx_generator.py:326:    return _STYLE_PALETTES_3
+D.get(style_key, _STYLE_PALETTES_3D["iso_neon"])
+  presentation\pptx_generator.py:327:
+> presentation\pptx_generator.py:328:def _load_3d_fonts():
+  presentation\pptx_generator.py:329:    for path in ("C:/Windows
+/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fo
+nts/truetype/dejavu/DejaVuSans.ttf"):
+  presentation\pptx_generator.py:330:        try:
+  presentation\pptx_generator.py:331:            return _Font3D.t
+ruetype(path, 22), _Font3D.truetype(path, 15), _Font3D.truetype(p
+ath, 14)
+> presentation\pptx_generator.py:337:def _draw_iso_cube(draw, cx,
+ cy, size, c_top, c_left, c_right):
+  presentation\pptx_generator.py:338:    dx = int(size * 0.86)
+  presentation\pptx_generator.py:339:    dy = int(size * 0.5)
+  presentation\pptx_generator.py:340:    top = [(cx, cy - size), 
+(cx + dx, cy - dy), (cx, cy), (cx - dx, cy - dy)]
+> presentation\pptx_generator.py:347:def _render_3d_slide_visual(
+style_key: str, title: str, bullets: list[str], idx: int) -> byte
+s:
+  presentation\pptx_generator.py:348:    cfg = _get_3d_palette(st
+yle_key)
+  presentation\pptx_generator.py:349:    w, h = 860, 520
+  presentation\pptx_generator.py:350:    img = _Img3D.new("RGBA",
+ (w, h), (*cfg["bg"], 255))
+> presentation\pptx_generator.py:436:def _wrap_photo_in_3d_frame(
+photo_bytes: bytes, style_key: str, title: str, bullets: list[str
+], idx: int) -> bytes:
+  presentation\pptx_generator.py:437:    cfg = _get_3d_palette(st
+yle_key)
+  presentation\pptx_generator.py:438:    w, h = 860, 520
+  presentation\pptx_generator.py:439:    img = _Img3D.new("RGBA",
+ (w, h), (*cfg["bg"], 255))
+> presentation\pptx_generator.py:469:def _normalize_3d_slides(sli
+des_data):
+  presentation\pptx_generator.py:470:    if isinstance(slides_dat
+a, dict):
+  presentation\pptx_generator.py:471:        raw = slides_data.ge
+t("slides") or slides_data.get("slaydlar") or []
+  presentation\pptx_generator.py:472:    elif isinstance(slides_d
+ata, list):
+> presentation\pptx_generator.py:493:def build_3d_pptx(slides_dat
+a, output_path: str, style_key: str = "iso_neon", photos_bytes: l
+ist[bytes] | None = None) -> str:
+  presentation\pptx_generator.py:494:    prs = _Pres3D()
+  presentation\pptx_generator.py:495:    prs.slide_width = _Inche
+s3D(13.333)
+  presentation\pptx_generator.py:496:    prs.slide_height = _Inch
+es3D(7.5)
+> presentation\pro_slide.py:66:def _count_kb() -> InlineKeyboardM
+arkup:
+  presentation\pro_slide.py:67:    return InlineKeyboardMarkup(
+  presentation\pro_slide.py:68:        inline_keyboard=[
+  presentation\pro_slide.py:69:            [
+> presentation\pro_slide.py:81:def _theme_kb() -> InlineKeyboardM
+arkup:
+  presentation\pro_slide.py:82:    return InlineKeyboardMarkup(
+  presentation\pro_slide.py:83:        inline_keyboard=[
+  presentation\pro_slide.py:84:            [
+> presentation\pro_slide.py:96:def _frame_photo(photo_bytes: byte
+s, theme: dict) -> io.BytesIO | None:
+  presentation\pro_slide.py:97:    try:
+  presentation\pro_slide.py:98:        im = Image.open(io.BytesIO
+(photo_bytes)).convert("RGBA")
+  presentation\pro_slide.py:99:        im = im.resize((760, 480),
+ Image.Resampling.LANCZOS)
+> presentation\pro_slide.py:114:def _normalize_slides(raw_slides:
+ list[dict], topic: str, count: int) -> list[dict]:
+  presentation\pro_slide.py:115:    items = []
+  presentation\pro_slide.py:116:    for i, sl in enumerate(raw_sl
+ides or [], 1):
+  presentation\pro_slide.py:117:        title = str(sl.get("title
+") or sl.get("sarlavha") or f"{i}-bo'lim").strip()
+> presentation\pro_slide.py:143:def build_professional_pptx(
+  presentation\pro_slide.py:144:    topic: str,
+  presentation\pro_slide.py:145:    slides: list[dict],
+  presentation\pro_slide.py:146:    theme_key: str,
+> presentation\pro_slide.py:271:async def start_pro_slide(message
+: Message, state: FSMContext):
+  presentation\pro_slide.py:272:    await state.clear()
+  presentation\pro_slide.py:273:    await state.set_state(ProSlid
+eStates.waiting_topic)
+  presentation\pro_slide.py:274:    await message.answer(
+> presentation\pro_slide.py:282:async def pro_slide_topic(message
+: Message, state: FSMContext):
+  presentation\pro_slide.py:283:    topic = (message.text or "").
+strip()
+  presentation\pro_slide.py:284:    if topic.startswith("/") or t
+opic == "🖼️ Professional slayd":
+  presentation\pro_slide.py:285:        return
+> presentation\pro_slide.py:296:async def pro_slide_count(call: C
+allbackQuery, state: FSMContext):
+  presentation\pro_slide.py:297:    await call.answer()
+  presentation\pro_slide.py:298:    cnt = int(call.data.split(":"
+)[-1])
+  presentation\pro_slide.py:299:    await state.update_data(count
+=cnt)
+> presentation\pro_slide.py:309:async def pro_slide_generate(call
+: CallbackQuery, state: FSMContext):
+  presentation\pro_slide.py:310:    await call.answer()
+  presentation\pro_slide.py:311:    theme_key = call.data.split("
+:")[-1]
+  presentation\pro_slide.py:312:    data = await state.get_data()
+> presentation\stock_media.py:7:async def fetch_pixabay_images_ba
+tch(query: str, count: int = 10, timeout_sec: int = 15) -> list[b
+ytes]:
+  presentation\stock_media.py:8:    api_key = (os.getenv("PIXABAY
+_API_KEY") or "").strip()
+  presentation\stock_media.py:9:    q = (query or "").strip()
+  presentation\stock_media.py:10:    if not api_key or not q:
+> presentation\themes.py:19:def normalize_hex(value: Any, fallbac
+k: str = "#1E293B") -> str:
+  presentation\themes.py:20:    s = str(value or "").strip()
+  presentation\themes.py:21:    if not s.startswith("#") and re.f
+ullmatch(r"[0-9A-Fa-f]{6}", s):
+  presentation\themes.py:22:        s = f"#{s}"
+> presentation\themes.py:28:def is_valid_hex(value: Any) -> bool:
+  presentation\themes.py:29:    if not isinstance(value, str):
+  presentation\themes.py:30:        return False
+  presentation\themes.py:31:    return bool(_HEX_RE.match(value.s
+trip()))
+> presentation\themes.py:34:def _hex_to_rgb(hex_color: str) -> tu
+ple[float, float, float]:
+  presentation\themes.py:35:    clean = normalize_hex(hex_color).
+lstrip("#")
+  presentation\themes.py:36:    r = int(clean[0:2], 16) / 255.0
+  presentation\themes.py:37:    g = int(clean[2:4], 16) / 255.0
+> presentation\themes.py:42:def _relative_luminance(hex_color: st
+r) -> float:
+  presentation\themes.py:43:    r, g, b = _hex_to_rgb(hex_color)
+  presentation\themes.py:44:
+  presentation\themes.py:45:    def _channel(c: float) -> float:
+> presentation\themes.py:51:def contrast_ratio(color_a: str, colo
+r_b: str) -> float:
+  presentation\themes.py:52:    """Ikki HEX rang orasidagi WCAG k
+ontrast nisbatini hisoblaydi (1.0 .. 21.0)."""
+  presentation\themes.py:53:    l1 = _relative_luminance(color_a)
+  presentation\themes.py:54:    l2 = _relative_luminance(color_b)
+> presentation\themes.py:60:def has_sufficient_contrast(fg_hex: s
+tr, bg_hex: str, min_ratio: float = 4.5) -> bool:
+  presentation\themes.py:61:    if not (is_valid_hex(fg_hex) and 
+is_valid_hex(bg_hex)):
+  presentation\themes.py:62:        return False
+  presentation\themes.py:63:    return contrast_ratio(fg_hex, bg_
+hex) >= min_ratio
+> presentation\themes.py:66:def ensure_contrasting_text(text_hex:
+ str, bg_hex: str, min_ratio: float = 4.5) -> str:
+  presentation\themes.py:67:    """Matn va fon kontrasti 4.5:1 da
+n kam bo'lsa, o'qiladigan qora/oq yoki to'q/yorug' rang qaytaradi
+."""
+  presentation\themes.py:68:    bg_norm = normalize_hex(bg_hex, "
+#FFFFFF")
+  presentation\themes.py:69:    txt_norm = normalize_hex(text_hex
+, "#0F172A")
+> presentation\themes.py:290:def resolve_theme_key(mavzu_turi: st
+r | None) -> str:
+  presentation\themes.py:291:    raw = (mavzu_turi or "").strip()
+.lower()
+  presentation\themes.py:292:    if raw in THEMES:
+  presentation\themes.py:293:        return raw
+> presentation\themes.py:300:def select_theme(mavzu_turi: str | N
+one) -> dict[str, Any]:
+  presentation\themes.py:301:    """Mavzu turiga mos preset dizay
+n temasini qaytaradi (Gemini chaqirmaydi)."""
+  presentation\themes.py:302:    key = resolve_theme_key(mavzu_tu
+ri)
+  presentation\themes.py:303:    return dict(THEMES[key])
+> presentation\video_lesson.py:31:def _duration_kb() -> InlineKey
+boardMarkup:
+  presentation\video_lesson.py:32:    return InlineKeyboardMarkup
+(
+  presentation\video_lesson.py:33:        inline_keyboard=[
+  presentation\video_lesson.py:34:            [
+> presentation\video_lesson.py:45:def _fallback_script(topic: str
+, duration: int) -> dict:
+  presentation\video_lesson.py:46:    step = max(10, duration // 
+6)
+  presentation\video_lesson.py:47:    rows = [
+  presentation\video_lesson.py:48:        {
+> presentation\video_lesson.py:94:def _load_fonts():
+  presentation\video_lesson.py:95:    for path in (
+  presentation\video_lesson.py:96:        "C:/Windows/Fonts/segoe
+ui.ttf",
+  presentation\video_lesson.py:97:        "C:/Windows/Fonts/arial
+.ttf",
+> presentation\video_lesson.py:112:def _wrap_text(text: str, max_
+chars: int = 44) -> list[str]:
+  presentation\video_lesson.py:113:    words = (text or "").split
+()
+  presentation\video_lesson.py:114:    lines, cur = [], []
+  presentation\video_lesson.py:115:    for w in words:
+> presentation\video_lesson.py:127:def _render_scene_png(row: dic
+t, idx: int, total: int, photo_bytes: bytes | None, out_png: Path
+) -> None:
+  presentation\video_lesson.py:128:    w, h = 1280, 720
+  presentation\video_lesson.py:129:    img = Image.new("RGBA", (w
+, h), (12, 19, 36, 255))
+  presentation\video_lesson.py:130:    draw = ImageDraw.Draw(img,
+ "RGBA")
+> presentation\video_lesson.py:176:async def _synth_uzbek_tts(tex
+t: str, mp3_path: Path) -> bool:
+  presentation\video_lesson.py:177:    for voice in ("uz-UZ-Madin
+aNeural", "uz-UZ-SardorNeural", "ru-RU-SvetlanaNeural"):
+  presentation\video_lesson.py:178:        try:
+  presentation\video_lesson.py:179:            comm = edge_tts.Co
+mmunicate(text=text, voice=voice, rate="+5%")
+> presentation\video_lesson.py:188:async def build_real_video_mp4
+(
+  presentation\video_lesson.py:189:    topic: str,
+  presentation\video_lesson.py:190:    script_data: dict,
+  presentation\video_lesson.py:191:    photos: list[bytes],
+> presentation\video_lesson.py:249:def build_video_lesson_docs(
+  presentation\video_lesson.py:250:    topic: str,
+  presentation\video_lesson.py:251:    script_data: dict,
+  presentation\video_lesson.py:252:    docx_path: str,
+> presentation\video_lesson.py:294:async def start_video_lesson(m
+essage: Message, state: FSMContext):
+  presentation\video_lesson.py:295:    await state.clear()
+  presentation\video_lesson.py:296:    await state.set_state(Vide
+oLessonStates.waiting_topic)
+  presentation\video_lesson.py:297:    await message.answer(
+> presentation\video_lesson.py:305:async def video_lesson_topic(m
+essage: Message, state: FSMContext):
+  presentation\video_lesson.py:306:    topic = (message.text or "
+").strip()
+  presentation\video_lesson.py:307:    if topic.startswith("/") o
+r topic == "🎬 Video dars":
+  presentation\video_lesson.py:308:        return
+> presentation\video_lesson.py:319:async def video_lesson_generat
+e(call: CallbackQuery, state: FSMContext):
+  presentation\video_lesson.py:320:    await call.answer()
+  presentation\video_lesson.py:321:    duration = int(call.data.s
+plit(":")[-1])
+  presentation\video_lesson.py:322:    data = await state.get_dat
+a()
+> crossword\layout.py:12:def _normalize_entries(words_data: list[
+dict[str, Any]]) -> list[dict[str, str]]:
+  crossword\layout.py:13:    normalized: list[dict[str, str]] = [
+]
+  crossword\layout.py:14:    seen: set[str] = set()
+  crossword\layout.py:15:    for item in words_data or []:
+> crossword\layout.py:29:def _can_place(
+  crossword\layout.py:30:    grid: dict[tuple[int, int], str],
+  crossword\layout.py:31:    word: str,
+  crossword\layout.py:32:    row: int,
+> crossword\layout.py:78:def _place_word(
+  crossword\layout.py:79:    grid: dict[tuple[int, int], str],
+  crossword\layout.py:80:    word: str,
+  crossword\layout.py:81:    row: int,
+> crossword\layout.py:90:def _grid_dimensions(grid: dict[tuple[in
+t, int], str]) -> tuple[int, int]:
+  crossword\layout.py:91:    if not grid:
+  crossword\layout.py:92:        return 0, 0
+  crossword\layout.py:93:    rows = [pos[0] for pos in grid]
+> crossword\layout.py:98:def _run_single_attempt(ordered_words: l
+ist[dict[str, str]]) -> tuple[dict[tuple[int, int], str], list[di
+ct[str, Any]], list[dict[str, str]]]:
+  crossword\layout.py:99:    if not ordered_words:
+  crossword\layout.py:100:        return {}, [], []
+  crossword\layout.py:101:
+> crossword\layout.py:177:def build_crossword_layout(
+  crossword\layout.py:178:    words_data: list[dict[str, Any]],
+  crossword\layout.py:179:    max_shuffle_attempts: int = 200,
+  crossword\layout.py:180:    min_placement_ratio: float = 0.80,
+> crossword\render.py:13:def _load_font(size: int, bold: bool = F
+alse) -> ImageFont.ImageFont:
+  crossword\render.py:14:    candidates = [
+  crossword\render.py:15:        "C:/Windows/Fonts/arialbd.ttf" i
+f bold else "C:/Windows/Fonts/arial.ttf",
+  crossword\render.py:16:        "C:/Windows/Fonts/calibrib.ttf" 
+if bold else "C:/Windows/Fonts/calibri.ttf",
+> crossword\render.py:28:def render_crossword_image(
+  crossword\render.py:29:    layout_data: dict[str, Any],
+  crossword\render.py:30:    output_path: str | Path,
+  crossword\render.py:31:    show_answers: bool = False,
+> crossword\render.py:124:def render_crossword_pair(
+  crossword\render.py:125:    layout_data: dict[str, Any],
+  crossword\render.py:126:    output_dir: str | Path = "generated
+_crosswords",
+  crossword\render.py:127:    prefix: str = "crossword",
+> crossword\render.py:147:def build_crossword_docx(
+  crossword\render.py:148:    layout_data: dict[str, Any],
+  crossword\render.py:149:    blank_image_path: str | Path,
+  crossword\render.py:150:    key_image_path: str | Path,
+> infographic\render.py:17:def _hex_rgb(hex_str: str, fallback: s
+tr = "#1E3A8A") -> tuple[int, int, int]:
+  infographic\render.py:18:    clean = normalize_hex(hex_str, fal
+lback).lstrip("#")
+  infographic\render.py:19:    return (int(clean[0:2], 16), int(c
+lean[2:4], 16), int(clean[4:6], 16))
+  infographic\render.py:20:
+> infographic\render.py:22:def _load_text_font(font_name: str, si
+ze: int, bold: bool = False) -> ImageFont.ImageFont:
+  infographic\render.py:23:    name_low = (font_name or "").strip
+().lower()
+  infographic\render.py:24:    win_map: dict[str, tuple[str, str]
+] = {
+  infographic\render.py:25:        "calibri": ("C:/Windows/Fonts/
+calibri.ttf", "C:/Windows/Fonts/calibrib.ttf"),
+> infographic\render.py:52:def _load_emoji_font(size: int) -> Ima
+geFont.ImageFont | None:
+  infographic\render.py:53:    emoji_paths = [
+  infographic\render.py:54:        "C:/Windows/Fonts/seguiemj.ttf
+",
+  infographic\render.py:55:        "/usr/share/fonts/truetype/not
+o/NotoColorEmoji.ttf",
+> infographic\render.py:66:def _wrap_text_to_width(
+  infographic\render.py:67:    draw: ImageDraw.ImageDraw,
+  infographic\render.py:68:    text: str,
+  infographic\render.py:69:    font: ImageFont.ImageFont,
+> infographic\render.py:89:def _fit_wrapped_lines(
+  infographic\render.py:90:    draw: ImageDraw.ImageDraw,
+  infographic\render.py:91:    text: str,
+  infographic\render.py:92:    font_family: str,
+> infographic\render.py:109:def _render_chart_image(
+  infographic\render.py:110:    chart_type: str,
+  infographic\render.py:111:    chart_data: list[dict[str, Any]],
+  infographic\render.py:112:    bg_hex: str,
+> infographic\render.py:158:def _draw_icon_circle(
+  infographic\render.py:159:    draw: ImageDraw.ImageDraw,
+  infographic\render.py:160:    cx: int,
+  infographic\render.py:161:    cy: int,
+> infographic\render.py:193:def render_infographic(
+  infographic\render.py:194:    data: dict[str, Any],
+  infographic\render.py:195:    output_png_path: str | Path = "in
+fografika.png",
+  infographic\render.py:196:    output_pdf_path: str | Path | Non
+e = None,
+> handlers\documents.py:32:async def _generate_section_with_retry
+(
+  handlers\documents.py:33:    mavzu: str,
+  handlers\documents.py:34:    daraja: str,
+  handlers\documents.py:35:    hajm_bet: int,
+> handlers\documents.py:78:async def handle_referat_request(
+  handlers\documents.py:79:    message: Message,
+  handlers\documents.py:80:    mavzu: str,
+  handlers\documents.py:81:    muallif: str,
+> handlers\documents.py:186:def create_documents_router(*args, **
+kwargs):
+  handlers\documents.py:187:    return router
+  handlers\documents.py:188:
+  handlers\documents.py:189:
+> handlers\documents.py:203:async def _on_doc_button(message: Mes
+sage, state: FSMContext) -> None:
+  handlers\documents.py:204:    doc_type = DOC_BUTTON_TO_TYPE.get
+(message.text or "", "mustaqil_ish")
+  handlers\documents.py:205:    await state.clear()
+  handlers\documents.py:206:    await state.update_data(doc_type=
+doc_type, doc_label=message.text or "Hujjat")
+> handlers\documents.py:216:async def _on_doc_topic(message: Mess
+age, state: FSMContext) -> None:
+  handlers\documents.py:217:    topic = (message.text or "").stri
+p()
+  handlers\documents.py:218:    if not topic or topic in DOC_BUTT
+ON_TO_TYPE or topic.startswith("/"):
+  handlers\documents.py:219:        await message.answer("Iltimos
+, hujjat mavzusini matn ko'rinishida kiriting.")
+> handlers\documents.py:233:async def _on_doc_meta(message: Messa
+ge, state: FSMContext) -> None:
+  handlers\documents.py:234:    raw = (message.text or "").strip(
+)
+  handlers\documents.py:235:    data = await state.get_data()
+  handlers\documents.py:236:    topic = data.get("topic") or "Mus
+taqil ish"
+> handlers\extras.py:77:def _get_db_path() -> str:
+  handlers\extras.py:78:    return (os.environ.get("SQLITE_DB_PAT
+H") or "bot_data.db").strip()
+  handlers\extras.py:79:
+  handlers\extras.py:80:
+> handlers\extras.py:81:async def _load_latest_context_from_db(
+  handlers\extras.py:82:    user_id: int,
+  handlers\extras.py:83:) -> tuple[str, dict[str, Any] | None, di
+ct[str, Any] | None, Any]:
+  handlers\extras.py:84:    db_path = _get_db_path()
+> handlers\extras.py:167:async def _get_or_resolve_context(
+  handlers\extras.py:168:    user_id: int,
+  handlers\extras.py:169:    state: FSMContext,
+  handlers\extras.py:170:) -> tuple[str, dict[str, Any] | None, d
+ict[str, Any] | None, Any, str, str, str]:
+> handlers\extras.py:195:async def open_extras_menu_message(messa
+ge: Message, state: FSMContext) -> None:
+  handlers\extras.py:196:    user_id = message.from_user.id if me
+ssage.from_user else message.chat.id
+  handlers\extras.py:197:    mavzu, tahlil, konsepsiya, _, _, _, 
+_ = await _get_or_resolve_context(user_id, state)
+  handlers\extras.py:198:    if not mavzu and not tahlil and not 
+konsepsiya:
+> handlers\extras.py:213:async def cb_back_extras_menu(callback: 
+CallbackQuery) -> None:
+  handlers\extras.py:214:    if callback.message:
+  handlers\extras.py:215:        await callback.message.edit_text
+(
+  handlers\extras.py:216:            "<b>Qo'shimcha materiallar</
+b>\nKerakli bo'limni tanlang:",
+> handlers\extras.py:222:async def _send_startup_to_chat(
+  handlers\extras.py:223:    bot: Any,
+  handlers\extras.py:224:    chat_id: int,
+  handlers\extras.py:225:    user_id: int,
+> handlers\extras.py:275:async def cb_select_startup_analysis(cal
+lback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:276:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:277:    mavzu, tahlil, konsepsiya, _, _, _, 
+_ = await _get_or_resolve_context(user_id, state)
+  handlers\extras.py:278:    if not mavzu and not tahlil and not 
+konsepsiya:
+> handlers\extras.py:297:async def cb_startup_budget_selected(cal
+lback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:298:    budget = (callback.data or "").split
+(":")[-1]
+  handlers\extras.py:299:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:300:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+> handlers\extras.py:314:async def cb_startup_idea_mode_selected(
+callback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:315:    budget = (callback.data or "").split
+(":")[-1]
+  handlers\extras.py:316:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:317:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+> handlers\extras.py:331:async def cb_startup_docx(callback: Call
+backQuery, state: FSMContext) -> None:
+  handlers\extras.py:332:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:333:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:334:    data = await state.get_data()
+> handlers\extras.py:361:async def _send_ideas_page_to_chat(
+  handlers\extras.py:362:    bot: Any,
+  handlers\extras.py:363:    chat_id: int,
+  handlers\extras.py:364:    user_id: int,
+> handlers\extras.py:405:async def cb_select_innovations(callback
+: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:406:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:407:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:408:    await callback.answer()
+> handlers\extras.py:421:async def cb_ideas_paginate(callback: Ca
+llbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:422:    raw_pg = (callback.data or "").split
+(":")[-1]
+  handlers\extras.py:423:    try:
+  handlers\extras.py:424:        pg = int(raw_pg)
+> handlers\extras.py:443:async def cb_ideas_docx(callback: Callba
+ckQuery, state: FSMContext) -> None:
+  handlers\extras.py:444:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:445:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:446:    data = await state.get_data()
+> handlers\extras.py:471:async def _send_uzbekistan_analysis_to_c
+hat(
+  handlers\extras.py:472:    bot: Any,
+  handlers\extras.py:473:    chat_id: int,
+  handlers\extras.py:474:    user_id: int,
+> handlers\extras.py:513:async def cb_select_uzbekistan_analysis(
+callback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:514:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:515:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:516:    await callback.answer()
+> handlers\extras.py:527:async def cb_uzbekistan_analysis_docx(ca
+llback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:528:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:529:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:530:    data = await state.get_data()
+> handlers\extras.py:555:async def _send_case_study_to_chat(
+  handlers\extras.py:556:    bot: Any,
+  handlers\extras.py:557:    chat_id: int,
+  handlers\extras.py:558:    user_id: int,
+> handlers\extras.py:598:async def cb_select_case_study(callback:
+ CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:599:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:600:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:601:    await callback.answer()
+> handlers\extras.py:612:async def cb_case_study_docx(callback: C
+allbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:613:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:614:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:615:    data = await state.get_data()
+> handlers\extras.py:640:async def _send_glossary_to_chat(
+  handlers\extras.py:641:    bot: Any,
+  handlers\extras.py:642:    chat_id: int,
+  handlers\extras.py:643:    user_id: int,
+> handlers\extras.py:683:async def cb_select_glossary(callback: C
+allbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:684:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:685:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:686:    await callback.answer()
+> handlers\extras.py:697:async def cb_glossary_docx(callback: Cal
+lbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:698:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:699:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:700:    data = await state.get_data()
+> handlers\extras.py:724:async def _send_qa_page_to_chat(
+  handlers\extras.py:725:    bot: Any,
+  handlers\extras.py:726:    chat_id: int,
+  handlers\extras.py:727:    user_id: int,
+> handlers\extras.py:772:async def cb_select_qa(callback: Callbac
+kQuery, state: FSMContext) -> None:
+  handlers\extras.py:773:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:774:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:775:    await callback.answer()
+> handlers\extras.py:789:async def cb_qa_paginate(callback: Callb
+ackQuery, state: FSMContext) -> None:
+  handlers\extras.py:790:    parts = (callback.data or "").split(
+":")
+  handlers\extras.py:791:    cat = parts[2] if len(parts) > 2 els
+e "barchasi"
+  handlers\extras.py:792:    try:
+> handlers\extras.py:813:async def cb_qa_docx(callback: CallbackQ
+uery, state: FSMContext) -> None:
+  handlers\extras.py:814:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:815:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:816:    data = await state.get_data()
+> handlers\extras.py:840:async def _send_defense_speech_to_chat(
+  handlers\extras.py:841:    bot: Any,
+  handlers\extras.py:842:    chat_id: int,
+  handlers\extras.py:843:    user_id: int,
+> handlers\extras.py:887:async def cb_select_defense_speech(callb
+ack: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:888:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:889:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:890:    await callback.answer()
+> handlers\extras.py:901:async def cb_defense_speech_docx(callbac
+k: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:902:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:903:    chat_id = callback.message.chat.id i
+f callback.message else user_id
+  handlers\extras.py:904:    data = await state.get_data()
+> handlers\extras.py:935:async def cb_select_video_script(callbac
+k: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:936:    user_id = callback.from_user.id if c
+allback.from_user else 0
+  handlers\extras.py:937:    mavzu, tahlil, konsepsiya, _, _, _, 
+_ = await _get_or_resolve_context(user_id, state)
+  handlers\extras.py:938:    if not mavzu and not tahlil and not 
+konsepsiya:
+> handlers\extras.py:957:async def handle_extras_topic_input(mess
+age: Message, state: FSMContext) -> None:
+  handlers\extras.py:958:    topic = " ".join((message.text or ""
+).strip().split())
+  handlers\extras.py:959:    if len(topic) < 2:
+  handlers\extras.py:960:        await message.answer("Mavzu juda
+ qisqa. Iltimos, aniqroq mavzu kiriting:")
+> handlers\extras.py:1051:async def _send_video_script_to_chat(
+  handlers\extras.py:1052:    bot: Any,
+  handlers\extras.py:1053:    chat_id: int,
+  handlers\extras.py:1054:    user_id: int,
+> handlers\extras.py:1102:async def cb_video_duration_selected(ca
+llback: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:1103:    raw_dur = (callback.data or "").spl
+it(":")[-1]
+  handlers\extras.py:1104:    try:
+  handlers\extras.py:1105:        dur = int(raw_dur)
+> handlers\extras.py:1124:async def cb_video_script_docx(callback
+: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:1125:    raw_dur = (callback.data or "").spl
+it(":")[-1]
+  handlers\extras.py:1126:    try:
+  handlers\extras.py:1127:        dur = int(raw_dur)
+> handlers\extras.py:1159:async def cb_extras_placeholder(callbac
+k: CallbackQuery, state: FSMContext) -> None:
+  handlers\extras.py:1160:    action = (callback.data or "").remo
+veprefix("extras:")
+  handlers\extras.py:1161:    if (
+  handlers\extras.py:1162:        action
+> handlers\main_app.py:63:def _3d_style_keyboard() -> InlineKeybo
+ardMarkup:
+  handlers\main_app.py:64:    return InlineKeyboardMarkup(
+  handlers\main_app.py:65:        inline_keyboard=[
+  handlers\main_app.py:66:            [
+> handlers\main_app.py:79:def _settings_keyboard() -> InlineKeybo
+ardMarkup:
+  handlers\main_app.py:80:    return InlineKeyboardMarkup(
+  handlers\main_app.py:81:        inline_keyboard=[
+  handlers\main_app.py:82:            [
+> handlers\main_app.py:94:async def _ensure_user(message: Message
+) -> dict[str, Any]:
+  handlers\main_app.py:95:    u = message.from_user
+  handlers\main_app.py:96:    if not u:
+  handlers\main_app.py:97:        return {}
+> handlers\main_app.py:108:async def _call_smart(fn: Any, **kwarg
+s: Any) -> Any:
+  handlers\main_app.py:109:    sig = inspect.signature(fn)
+  handlers\main_app.py:110:    filtered = {k: v for k, v in kwarg
+s.items() if k in sig.parameters}
+  handlers\main_app.py:111:    res = fn(**filtered)
+> handlers\main_app.py:117:async def _record_file(user_id: int, f
+ile_path: str | Path, file_type: str, title: str) -> None:
+  handlers\main_app.py:118:    p = Path(file_path)
+  handlers\main_app.py:119:    try:
+  handlers\main_app.py:120:        await _call_smart(
+> handlers\main_app.py:139:async def cmd_start_main(message: Mess
+age, state: FSMContext) -> None:
+  handlers\main_app.py:140:    await state.clear()
+  handlers\main_app.py:141:    user = await _ensure_user(message)
+  handlers\main_app.py:142:    bal = user.get("balance", 0) if is
+instance(user, dict) else 0
+> handlers\main_app.py:163:async def start_slides_flow(message: M
+essage, state: FSMContext) -> None:
+  handlers\main_app.py:164:    await state.clear()
+  handlers\main_app.py:165:    await _ensure_user(message)
+  handlers\main_app.py:166:    is_3d = (message.text == BTN_3D_SL
+IDE)
+> handlers\main_app.py:178:async def on_slide_topic(message: Mess
+age, state: FSMContext) -> None:
+  handlers\main_app.py:179:    topic = (message.text or "").strip
+()
+  handlers\main_app.py:180:    if len(topic) < 3:
+  handlers\main_app.py:181:        await message.answer("Iltimos,
+ mavzuni to‘liqroq yozing (kamida 3 ta belgi):")
+> handlers\main_app.py:194:async def on_slide_cancel(call: Callba
+ckQuery, state: FSMContext) -> None:
+  handlers\main_app.py:195:    await state.clear()
+  handlers\main_app.py:196:    await call.message.edit_text("❌ Ta
+qdimot yaratish bekor qilindi.")
+  handlers\main_app.py:197:    await call.message.answer("Asosiy 
+menyu:", reply_markup=main_menu_keyboard())
+> handlers\main_app.py:202:async def on_back_slide_count(call: Ca
+llbackQuery, state: FSMContext) -> None:
+  handlers\main_app.py:203:    await state.set_state(MainAppState
+s.slide_count)
+  handlers\main_app.py:204:    await call.message.edit_text("Slay
+dlar sonini qayta tanlang:", reply_markup=slide_count_keyboard())
+  handlers\main_app.py:205:    await call.answer()
+> handlers\main_app.py:209:async def on_slide_count_selected(call
+: CallbackQuery, state: FSMContext) -> None:
+  handlers\main_app.py:210:    raw = call.data.split(":", 1)[1]
+  handlers\main_app.py:211:    if not raw.isdigit():
+  handlers\main_app.py:212:        await call.answer()
+> handlers\main_app.py:234:async def on_slide_design_and_build(ca
+ll: CallbackQuery, state: FSMContext) -> None:
+  handlers\main_app.py:235:    prefix, style_key = call.data.spli
+t(":", 1)
+  handlers\main_app.py:236:    data = await state.get_data()
+  handlers\main_app.py:237:    topic = data.get("topic")
+> handlers\main_app.py:305:def _sync_build_pptx(build_fn: Any, sl
+ides_data: Any, out_path: Path, topic: str, style_key: str) -> An
+y:
+  handlers\main_app.py:306:    sig = inspect.signature(build_fn)
+  handlers\main_app.py:307:    kw: dict[str, Any] = {}
+  handlers\main_app.py:308:    for k, v in (
+> handlers\main_app.py:329:async def bridge_pro_slide(message: Me
+ssage, state: FSMContext) -> None:
+  handlers\main_app.py:330:    from presentation.pro_slide import
+ start_pro_slide
+  handlers\main_app.py:331:    await start_pro_slide(message, sta
+te)
+  handlers\main_app.py:332:
+> handlers\main_app.py:335:async def bridge_anim_outro(message: M
+essage, state: FSMContext) -> None:
+  handlers\main_app.py:336:    from presentation.animated_outro i
+mport start_anim_outro
+  handlers\main_app.py:337:    await start_anim_outro(message, st
+ate)
+  handlers\main_app.py:338:
+> handlers\main_app.py:341:async def bridge_video_lesson(message:
+ Message, state: FSMContext) -> None:
+  handlers\main_app.py:342:    from presentation.video_lesson imp
+ort start_video_lesson
+  handlers\main_app.py:343:    await start_video_lesson(message, 
+state)
+  handlers\main_app.py:344:
+> handlers\main_app.py:349:async def start_crossword_flow(message
+: Message, state: FSMContext) -> None:
+  handlers\main_app.py:350:    await state.clear()
+  handlers\main_app.py:351:    await state.set_state(MainAppState
+s.crossword_topic)
+  handlers\main_app.py:352:    await message.answer(
+> handlers\main_app.py:360:async def build_crossword_flow(message
+: Message, state: FSMContext) -> None:
+  handlers\main_app.py:361:    topic = (message.text or "").strip
+()
+  handlers\main_app.py:362:    if len(topic) < 3:
+  handlers\main_app.py:363:        await message.answer("Mavzuni 
+aniqroq kiriting:")
+> handlers\main_app.py:391:def _call_sync_crossword(fn: Any, word
+s: Any, topic: str, out_path: Path) -> Any:
+  handlers\main_app.py:392:    sig = inspect.signature(fn)
+  handlers\main_app.py:393:    kw: dict[str, Any] = {}
+  handlers\main_app.py:394:    for k, v in (
+> handlers\main_app.py:414:async def start_infographic_flow(messa
+ge: Message, state: FSMContext) -> None:
+  handlers\main_app.py:415:    await state.clear()
+  handlers\main_app.py:416:    await state.set_state(MainAppState
+s.infographic_topic)
+  handlers\main_app.py:417:    await message.answer(
+> handlers\main_app.py:425:async def build_infographic_flow(messa
+ge: Message, state: FSMContext) -> None:
+  handlers\main_app.py:426:    topic = (message.text or "").strip
+()
+  handlers\main_app.py:427:    if len(topic) < 3:
+  handlers\main_app.py:428:        await message.answer("Mavzuni 
+aniqroq kiriting:")
+> handlers\main_app.py:468:async def start_essay_flow(message: Me
+ssage, state: FSMContext) -> None:
+  handlers\main_app.py:469:    await state.clear()
+  handlers\main_app.py:470:    await state.set_state(MainAppState
+s.essay_topic)
+  handlers\main_app.py:471:    await message.answer(
+> handlers\main_app.py:479:async def build_essay_flow(message: Me
+ssage, state: FSMContext) -> None:
+  handlers\main_app.py:480:    topic = (message.text or "").strip
+()
+  handlers\main_app.py:481:    if len(topic) < 3:
+  handlers\main_app.py:482:        await message.answer("Insho ma
+vzusini to‘liqroq yozing:")
+> handlers\main_app.py:511:async def open_extras_and_teachers(mes
+sage: Message, state: FSMContext) -> None:
+  handlers\main_app.py:512:    await state.clear()
+  handlers\main_app.py:513:    title = (
+  handlers\main_app.py:514:        "👩‍🏫 <b>O'qituvchilar va tal
+abalar uchun akademik vositalar:</b>"
+> handlers\main_app.py:536:async def show_my_files(message: Messa
+ge) -> None:
+  handlers\main_app.py:537:    if not message.from_user:
+  handlers\main_app.py:538:        return
+  handlers\main_app.py:539:    try:
+> handlers\main_app.py:563:async def show_balance(message: Messag
+e) -> None:
+  handlers\main_app.py:564:    if not message.from_user:
+  handlers\main_app.py:565:        return
+  handlers\main_app.py:566:    user = await _ensure_user(message)
+> handlers\main_app.py:587:async def claim_free_credit(message: M
+essage) -> None:
+  handlers\main_app.py:588:    if not message.from_user:
+  handlers\main_app.py:589:        return
+  handlers\main_app.py:590:    await _ensure_user(message)
+> handlers\main_app.py:615:async def open_settings(message: Messa
+ge) -> None:
+  handlers\main_app.py:616:    uid = message.from_user.id if mess
+age.from_user else 0
+  handlers\main_app.py:617:    await message.answer(
+  handlers\main_app.py:618:        f"⚙️ <b>Bot sozlamalari</b>\n\
+n"
+> handlers\main_app.py:629:async def on_settings_callback(call: C
+allbackQuery, state: FSMContext) -> None:
+  handlers\main_app.py:630:    action = call.data.split(":", 1)[1
+]
+  handlers\main_app.py:631:    if action == "lang_uz":
+  handlers\main_app.py:632:        await call.answer("✅ O'zbek ti
+li faol!", show_alert=True)
+> handlers\quiz.py:49:def _cut(text: str, limit: int) -> str:
+  handlers\quiz.py:50:    text = " ".join(str(text).split())
+  handlers\quiz.py:51:    return text if len(text) <= limit else 
+text[: limit - 1].rstrip() + "…"
+  handlers\quiz.py:52:
+> handlers\quiz.py:54:def _normalize(q: dict[str, Any]) -> dict[s
+tr, Any] | None:
+  handlers\quiz.py:55:    """Savolni Telegram cheklovlariga mosla
+ydi; yaroqsiz bo‘lsa None qaytaradi."""
+  handlers\quiz.py:56:    try:
+  handlers\quiz.py:57:        options = [_cut(o, 100) for o in q[
+"variantlar"] if str(o).strip()]
+> handlers\quiz.py:74:def _grade(percent: float) -> str:
+  handlers\quiz.py:75:    if percent >= 90:
+  handlers\quiz.py:76:        return "🏆 A'lo"
+  handlers\quiz.py:77:    if percent >= 75:
+> handlers\quiz.py:84:def _drop_session(session: QuizSession) -> 
+None:
+  handlers\quiz.py:85:    if SESSIONS.get(session.user_id) is ses
+sion:
+  handlers\quiz.py:86:        SESSIONS.pop(session.user_id, None)
+  handlers\quiz.py:87:    if session.current_poll_id:
+> handlers\quiz.py:94:async def _send_next_question(bot: Bot, ses
+sion: QuizSession) -> bool:
+  handlers\quiz.py:95:    """
+  handlers\quiz.py:96:    Keyingi yaroqli savolni yuboradi. True 
+-> yuborildi, False -> savollar tugadi.
+  handlers\quiz.py:97:    Yaroqsiz yoki Telegram rad etgan savoll
+ar o‘tkazib yuboriladi.
+> handlers\quiz.py:138:async def _send_result(bot: Bot, session: 
+QuizSession, *, partial: bool = False) -> None:
+  handlers\quiz.py:139:    answered = session.index - session.ski
+pped
+  handlers\quiz.py:140:    base = answered if partial else sessio
+n.total - session.skipped
+  handlers\quiz.py:141:    base = max(base, 1)
+> handlers\quiz.py:171:async def start_quiz_session(
+  handlers\quiz.py:172:    bot: Bot,
+  handlers\quiz.py:173:    chat_id: int,
+  handlers\quiz.py:174:    user_id: int,
+> handlers\quiz.py:218:async def _close_poll(bot: Bot, session: Q
+uizSession) -> None:
+  handlers\quiz.py:219:    if session.current_message_id:
+  handlers\quiz.py:220:        try:
+  handlers\quiz.py:221:            await bot.stop_poll(session.ch
+at_id, session.current_message_id)
+> handlers\quiz.py:229:async def handle_quiz_poll_answer(poll_ans
+wer: PollAnswer, bot: Bot) -> None:
+  handlers\quiz.py:230:    log.info("poll_answer keldi: poll_id=%
+s user=%s options=%s",
+  handlers\quiz.py:231:             poll_answer.poll_id, poll_ans
+wer.user.id if poll_answer.user else None,
+  handlers\quiz.py:232:             poll_answer.option_ids)
+> handlers\quiz.py:265:async def stop_quiz(message: Message, bot:
+ Bot) -> None:
+  handlers\quiz.py:266:    session = SESSIONS.get(message.from_us
+er.id)
+  handlers\quiz.py:267:    if not session:
+  handlers\quiz.py:268:        await message.answer("Faol quiz yo
+‘q.")
+> handlers\quiz.py:277:async def quiz_debug(message: Message, bot
+: Bot) -> None:
+  handlers\quiz.py:278:    s = SESSIONS.get(message.from_user.id)
+  handlers\quiz.py:279:    wh = await bot.get_webhook_info()
+  handlers\quiz.py:280:    await message.answer(
+> handlers\quiz.py:290:async def quiz_janitor(bot: Bot) -> None:
+  handlers\quiz.py:291:    """Javob bermay ketgan foydalanuvchila
+r sessiyasini tozalaydi (xotira oqishini oldini oladi)."""
+  handlers\quiz.py:292:    while True:
+  handlers\quiz.py:293:        await asyncio.sleep(60)
+> handlers\quiz.py:316:def _main_quiz_keyboard() -> _ReplyKeyboar
+dMarkup:
+  handlers\quiz.py:317:    from keyboards import main_menu_keyboa
+rd as _orig_kb
+  handlers\quiz.py:318:    kb = _orig_kb()
+  handlers\quiz.py:319:    if hasattr(kb, "keyboard") and isinsta
+nce(kb.keyboard, list):
+> handlers\quiz.py:327:async def _cmd_start_quiz(message: Message
+, state: _FSMContext) -> None:
+  handlers\quiz.py:328:    await state.clear()
+  handlers\quiz.py:329:    await message.answer(
+  handlers\quiz.py:330:        f"👋 Assalomu alaykum!\n\n"
+> handlers\quiz.py:339:async def _ask_quiz_topic(message: Message
+, state: _FSMContext) -> None:
+  handlers\quiz.py:340:    await state.set_state(QuizCreateStates
+.waiting_topic)
+  handlers\quiz.py:341:    await message.answer(
+  handlers\quiz.py:342:        "📚 Test tuzish uchun <b>mavzuni</
+b> yozing:\n"
+> handlers\quiz.py:348:async def _process_quiz_topic(message: Mes
+sage, state: _FSMContext, bot: Bot) -> None:
+  handlers\quiz.py:349:    topic = (message.text or "").strip()
+  handlers\quiz.py:350:    if not topic or topic.startswith("/"):
+  handlers\quiz.py:351:        await message.answer("Iltimos, tes
+t mavzusini matn ko‘rinishida kiriting.")
+> handlers\quiz.py:387:async def _open_extras_from_menu(message: 
+Message, state: _FSMContext) -> None:
+  handlers\quiz.py:388:    await state.clear()
+  handlers\quiz.py:389:    from keyboards import extras_menu_keyb
+oard as _extras_kb
+  handlers\quiz.py:390:    await message.answer("📚 <b>Qo'shimcha
+ akademik materiallar bo'limi:</b>", reply_markup=_extras_kb(), p
+arse_mode="HTML")
+
+
+

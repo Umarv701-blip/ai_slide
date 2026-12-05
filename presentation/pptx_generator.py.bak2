@@ -1,0 +1,207 @@
+﻿# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\presentation\pptx_generator.py
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+
+
+def _fit_font_size(text_lines: list[str], base_pt: float = 18.0, min_pt: float = 12.0) -> Pt:
+    total_chars = sum(len(line or "") for line in text_lines)
+    if total_chars > 420:
+        return Pt(max(min_pt, base_pt - 4.0))
+    if total_chars > 260:
+        return Pt(max(min_pt, base_pt - 2.0))
+    return Pt(base_pt)
+
+
+def _clamp_bullet(text: str, max_words: int = 12) -> str:
+    words = (text or "").strip().split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words]).rstrip(",;:-") + "..."
+
+
+def _set_speaker_notes(slide: Any, note_text: str) -> None:
+    cleaned = (note_text or "").strip()
+    if not cleaned:
+        return
+    notes_slide = slide.notes_slide
+    notes_tf = notes_slide.notes_text_frame
+    notes_tf.text = cleaned
+
+
+def _add_visual_box(
+    slide: Any,
+    vizual: dict[str, Any],
+    tur_mode: str,
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+    images_map: dict[int, str] | None = None,
+    slide_num: int = 1,
+) -> None:
+    v_fmt = str(vizual.get("format") or "infografika").strip().lower()
+    v_desc = str(vizual.get("tavsif") or "Vizual ko'rsatma").strip()
+    v_prompt = str(vizual.get("rasm_prompt_en") or "").strip()
+
+    if tur_mode == "professional" and images_map and slide_num in images_map:
+        img_path = Path(images_map[slide_num])
+        if img_path.exists():
+            slide.shapes.add_picture(str(img_path), Inches(left), Inches(top), width=Inches(width))
+            return
+
+    shape = slide.shapes.add_shape(1, Inches(left), Inches(top), Inches(width), Inches(height))
+    shape.fill.solid()
+    if tur_mode == "professional" and v_fmt == "rasm":
+        shape.fill.fore_color.rgb = RGBColor(232, 240, 254)
+        label = f"[RASM - PROFESSIONAL]\n{v_desc}\nPrompt: {v_prompt[:140]}"
+    else:
+        shape.fill.fore_color.rgb = RGBColor(244, 246, 249)
+        label = f"[{v_fmt.upper()}]\n{v_desc}"
+
+    tf = shape.text_frame
+    tf.word_wrap = True
+    tf.text = _limit_words_for_box(label, max_chars=240)
+    for p in tf.paragraphs:
+        p.font.size = Pt(12)
+        p.font.color.rgb = RGBColor(30, 41, 59)
+
+
+def _limit_words_for_box(text: str, max_chars: int = 240) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + "..."
+
+
+def build_pptx(
+    data: dict[str, Any],
+    output_path: str | Path = "output_presentation.pptx",
+    tur: str | None = None,
+    images_map: dict[int, str] | None = None,
+) -> str:
+    """
+    Taqdimot ma'lumotlaridan .pptx fayl yaratadi.
+    Eski tuzilma (masalan, 'slides' yoki 'slaydlar' kalitlari) bilan orqaga mos ishlaydi.
+    Har bir slaydning spiker_izohi notes bo'limiga yoziladi.
+    """
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank_layout = prs.slide_layouts[6]
+
+    mode = (tur or data.get("tur") or "professional").strip().lower()
+    if mode not in ("oddiy", "professional"):
+        mode = "professional"
+
+    raw_slides = data.get("slaydlar")
+    if not isinstance(raw_slides, list) or not raw_slides:
+        raw_slides = data.get("slides") if isinstance(data.get("slides"), list) else []
+
+    if not raw_slides:
+        raw_slides = [
+            {
+                "nomer": 1,
+                "tur": "muqova",
+                "sarlavha": str(data.get("mavzu") or data.get("title") or "Taqdimot"),
+                "tezislar": [
+                    f"Muallif: {data.get('muallif') or 'Ko\'rsatilmagan'}",
+                    f"Muassasa: {data.get('muassasa') or 'Ko\'rsatilmagan'}",
+                ],
+                "spiker_izohi": "Taqdimotga xush kelibsiz.",
+                "vizual": {"format": "ikonka", "tavsif": "Muqova"},
+                "joylashuv": "ikki_ustun",
+            }
+        ]
+
+    for idx, item in enumerate(raw_slides, start=1):
+        if not isinstance(item, dict):
+            continue
+        slide = prs.slides.add_slide(blank_layout)
+        slide_num = int(item.get("nomer") or idx)
+        slide_type = str(item.get("tur") or ("muqova" if idx == 1 else "kontent")).strip().lower()
+        title_text = _clamp_bullet(str(item.get("sarlavha") or item.get("title") or f"{idx}-slayd"), max_words=10)
+
+        # Sarlavha maydoni
+        title_box = slide.shapes.add_textbox(Inches(0.8), Inches(0.45), Inches(11.7), Inches(0.9))
+        title_tf = title_box.text_frame
+        title_tf.word_wrap = True
+        title_tf.text = title_text
+        for p in title_tf.paragraphs:
+            p.font.size = Pt(28 if slide_type == "muqova" else 24)
+            p.font.bold = True
+            p.font.color.rgb = RGBColor(15, 23, 42)
+
+        raw_bullets = item.get("tezislar")
+        if not isinstance(raw_bullets, list):
+            raw_bullets = item.get("bullets") if isinstance(raw_bullets, list) else []
+        bullets = [_clamp_bullet(str(b), max_words=12) for b in raw_bullets if str(b).strip()][:5]
+
+        if slide_type == "muqova":
+            author = str(data.get("muallif") or "").strip()
+            inst = str(data.get("muassasa") or "").strip()
+            if author and all(author.lower() not in b.lower() for b in bullets):
+                bullets.append(_clamp_bullet(f"Muallif: {author}", 12))
+            if inst and all(inst.lower() not in b.lower() for b in bullets):
+                bullets.append(_clamp_bullet(f"Muassasa: {inst}", 12))
+
+        layout = str(item.get("joylashuv") or "").strip()
+        vizual = item.get("vizual") if isinstance(item.get("vizual"), dict) else {}
+
+        has_visual_side = layout in ("matn_chapda_rasm_ongda", "matn_ongda_rasm_chapda")
+        if has_visual_side:
+            text_left = 6.9 if layout == "matn_ongda_rasm_chapda" else 0.8
+            viz_left = 0.8 if layout == "matn_ongda_rasm_chapda" else 6.9
+            text_width = 5.6
+            viz_width = 5.6
+        else:
+            text_left = 0.8
+            text_width = 6.8 if slide_type != "muqova" else 11.5
+            viz_left = 7.9
+            viz_width = 4.6
+
+        body_box = slide.shapes.add_textbox(Inches(text_left), Inches(1.65), Inches(text_width), Inches(4.9))
+        body_tf = body_box.text_frame
+        body_tf.word_wrap = True
+        chosen_pt = _fit_font_size(bullets, base_pt=19.0 if slide_type == "muqova" else 17.0, min_pt=13.0)
+
+        for b_idx, bullet in enumerate(bullets):
+            p = body_tf.paragraphs[0] if b_idx == 0 else body_tf.add_paragraph()
+            p.text = f"• {bullet}"
+            p.space_after = Pt(12)
+            p.font.size = chosen_pt
+            p.font.color.rgb = RGBColor(51, 65, 85)
+
+        if slide_type != "muqova":
+            _add_visual_box(
+                slide=slide,
+                vizual=vizual,
+                tur_mode=mode,
+                left=viz_left,
+                top=1.65,
+                width=viz_width,
+                height=4.5,
+                images_map=images_map,
+                slide_num=slide_num,
+            )
+
+        # Pastki slayd raqami
+        footer_box = slide.shapes.add_textbox(Inches(0.8), Inches(6.85), Inches(11.7), Inches(0.4))
+        footer_tf = footer_box.text_frame
+        footer_tf.text = f"{slide_num} / {len(raw_slides)}"
+        for p in footer_tf.paragraphs:
+            p.font.size = Pt(11)
+            p.font.color.rgb = RGBColor(100, 116, 139)
+
+        # Spiker izohi -> PowerPoint Notes bo'limiga
+        note_text = str(item.get("spiker_izohi") or item.get("speaker_notes") or item.get("notes") or "").strip()
+        _set_speaker_notes(slide, note_text)
+
+    out_file = Path(output_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(out_file))
+    return str(out_file)
