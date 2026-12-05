@@ -1,4 +1,3 @@
-ai
 aiogram
 aiogram>=3.13
 aiohttp
@@ -6,15 +5,12 @@ aiosqlite
 analyses
 anthropic>=0.40
 beautifulsoup4
-crossword
 edge-tts
-files
 google-genai
 google-generativeai
 imageio-ffmpeg
 lxml
 matplotlib
-middlewares
 openpyxl
 Pillow
 pydantic
