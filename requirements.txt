@@ -4,3 +4,14 @@ python-pptx>=1.0
 python-dotenv>=1.0
 
 aiohttp
+
+aiosqlite
+python-docx
+google-genai
+google-generativeai
+Pillow
+openpyxl
+XlsxWriter
+requests
+beautifulsoup4
+lxml
