@@ -1,3 +1,4 @@
+from speed_boost import apply_speed_boost
 from keep_alive import launch_24_7_protection
 import asyncio
 import logging
