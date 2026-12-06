@@ -1,4 +1,4 @@
-"""
+﻿"""
 handlers/quiz.py — Quiz/Test yaratish:
   1) mavzu so'raladi -> Gemini 20 ta savol tuzadi -> .docx yuboriladi
   2) Telegram quiz pollari ketma-ket (1..20) yuboriladi, har javobdan keyin keyingisi

@@ -1,4 +1,4 @@
-# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\ai\doc_generator.py
+﻿# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\ai\doc_generator.py
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +21,7 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite"
 
 
 class DocGenerationError(Exception):
-    def __init__(self, user_message: str, technical_detail: str = "") -> None:
+    def __init__(self, user_message: str = "Hujjat yaratishda xatolik yuz berdi.", technical_detail: str = "") -> None:
         super().__init__(user_message)
         self.user_message = user_message
         self.technical_detail = technical_detail

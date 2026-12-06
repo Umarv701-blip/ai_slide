@@ -1,4 +1,4 @@
-# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\ai\text_generator.py
+﻿# C:\Users\Iskandar\slaydoqim_bot\ai_slide_bot\ai\text_generator.py
 from __future__ import annotations
 
 import asyncio
@@ -427,11 +427,11 @@ def _balance_slides_count(raw_slides: list[Any], target_count: int) -> list[dict
 
 async def generate_slides(
     mavzu: str,
-    muallif: str,
-    muassasa: str,
-    slayd_soni: int,
-    tahlil_json: dict[str, Any],
-    konsepsiya_json: dict[str, Any],
+    muallif: str = "",
+    muassasa: str = "",
+    slayd_soni: int = 10,
+    tahlil_json: dict[str, Any] | None = None,
+    konsepsiya_json: dict[str, Any] | None = None,
     tur: str = "professional",
     daraja: str = "bakalavr",
     user_id: int | None = None,
@@ -750,11 +750,11 @@ def _balance_slides_count(raw_slides: list[Any], target_count: int) -> list[dict
 
 async def generate_slides(
     mavzu: str,
-    muallif: str,
-    muassasa: str,
-    slayd_soni: int,
-    tahlil_json: dict[str, Any],
-    konsepsiya_json: dict[str, Any],
+    muallif: str = "",
+    muassasa: str = "",
+    slayd_soni: int = 10,
+    tahlil_json: dict[str, Any] | None = None,
+    konsepsiya_json: dict[str, Any] | None = None,
     tur: str = "professional",
     daraja: str = "bakalavr",
     user_id: int | None = None,
@@ -913,3 +913,5 @@ def _fallback_slides(mavzu: str, slayd_soni: int) -> list[dict]:
             "bullets": pts,
         })
     return result
+
+

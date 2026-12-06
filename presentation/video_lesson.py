@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import asyncio
 import io
@@ -210,7 +210,7 @@ async def build_real_video_mp4(
                 ffmpeg_exe, "-y",
                 "-loop", "1", "-i", str(png_path),
                 "-i", str(mp3_path),
-                "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+                "-r", "12", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-threads", "1", "-tune", "stillimage", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k",
                 "-shortest",
                 str(seg_mp4),
@@ -393,3 +393,4 @@ async def video_lesson_generate(call: CallbackQuery, state: FSMContext):
         )
     except Exception as exc:
         await status.edit_text(f"❌ Video dars yaratishda xatolik: {exc}")
+
