@@ -1,4 +1,6 @@
-﻿from __future__ import annotations
+﻿import gc, os, httpx
+_VIDEO_LOCK = asyncio.Semaphore(1)
+from __future__ import annotations
 
 import asyncio
 import io
@@ -393,4 +395,5 @@ async def video_lesson_generate(call: CallbackQuery, state: FSMContext):
         )
     except Exception as exc:
         await status.edit_text(f"❌ Video dars yaratishda xatolik: {exc}")
+
 

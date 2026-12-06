@@ -456,3 +456,4 @@ async def quiz_janitor(bot: Bot) -> None:
                     _drop_session(s)
             except Exception:  # noqa: BLE001
                 log.exception("janitor xatosi")
+

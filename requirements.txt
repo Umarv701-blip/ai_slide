@@ -23,3 +23,5 @@ lxml
 PyPDF2
 reportlab
 matplotlib
+
+httpx

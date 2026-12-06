@@ -180,3 +180,4 @@ async def generate_document_data(
         "sections": built_sections,
         "references": outline.get("references") or [],
     }
+

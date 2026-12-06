@@ -915,3 +915,4 @@ def _fallback_slides(mavzu: str, slayd_soni: int) -> list[dict]:
     return result
 
 
+
