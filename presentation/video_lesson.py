@@ -1,4 +1,5 @@
-﻿import gc, os, httpx
+﻿from presentation._remote_video import _try_remote_render
+import gc, os, httpx
 _VIDEO_LOCK = asyncio.Semaphore(1)
 from __future__ import annotations
 
@@ -193,6 +194,9 @@ async def build_real_video_mp4(
     photos: list[bytes],
     tmp_dir: Path,
 ) -> Path:
+    remote_mp4 = await _try_remote_render(topic, script_data, photos, tmp_dir)
+    if remote_mp4 and remote_mp4.exists():
+        return remote_mp4
     rows = script_data.get("qatorlar") or _fallback_script(topic, 60)["qatorlar"]
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     segment_files: list[Path] = []
@@ -255,6 +259,9 @@ def build_video_lesson_docs(
     pptx_path: str,
     tmp_dir: Path,
 ) -> tuple[str, str]:
+    remote_mp4 = await _try_remote_render(topic, script_data, photos, tmp_dir)
+    if remote_mp4 and remote_mp4.exists():
+        return remote_mp4
     rows = script_data.get("qatorlar") or _fallback_script(topic, 60)["qatorlar"]
     duration = script_data.get("davomiylik_soniya") or 60
 
@@ -395,5 +402,6 @@ async def video_lesson_generate(call: CallbackQuery, state: FSMContext):
         )
     except Exception as exc:
         await status.edit_text(f"❌ Video dars yaratishda xatolik: {exc}")
+
 
 
