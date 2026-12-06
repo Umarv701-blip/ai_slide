@@ -1,7 +1,7 @@
-﻿from presentation._remote_video import _try_remote_render
+﻿from __future__ import annotations
+from presentation._remote_video import _try_remote_render
 import gc, os, httpx
 _VIDEO_LOCK = asyncio.Semaphore(1)
-from __future__ import annotations
 
 import asyncio
 import io
